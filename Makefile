@@ -5,7 +5,7 @@ PY     := $(VENV)/bin/python
 BIN    := $(VENV)/bin/neko
 
 .DEFAULT_GOAL := help
-.PHONY: help build shell cat codex line install uninstall api test fmt check venv clean
+.PHONY: help build shell cat codex line install uninstall api test fmt check venv clean visit-service
 
 help: ## 列出所有指令
 	@echo "make <指令>"
@@ -46,16 +46,28 @@ venv: $(BIN) ## 建立 Python 虛擬環境並安裝核心（neko-core、API）
 api: $(BIN) ## 啟動 HTTP API（http://127.0.0.1:8000/docs）；PORT=9000 換埠
 	$(VENV)/bin/neko-api --port $(or $(PORT),8000)
 
-test: $(BIN) ## 跑 Python 測試
+$(VENV)/.visit-server-ready: $(BIN) pyproject.toml
+	@if command -v uv >/dev/null; then VIRTUAL_ENV=$(VENV) uv pip install -q -e '.[visit-server]'; else $(PY) -m pip install -q -e '.[visit-server]'; fi
+	@touch $@
+
+$(VENV)/.visit-ready: $(VENV)/.visit-server-ready pyproject.toml
+	@if command -v uv >/dev/null; then VIRTUAL_ENV=$(VENV) uv pip install -q -e '.[visit]'; else $(PY) -m pip install -q -e '.[visit]'; fi
+	@touch $@
+
+visit-service: $(VENV)/.visit-server-ready ## 啟動本機拜訪連線服務（正式部署需 HTTPS 反向代理）
+	$(VENV)/bin/neko-visit-service --port $(or $(PORT),8765)
+
+test: $(VENV)/.visit-ready ## 跑 Python 測試
 	$(VENV)/bin/pytest -q
 
 fmt: $(BIN) ## 整理格式（ruff）
-	$(VENV)/bin/ruff format neko_api neko_terminal tests
-	$(VENV)/bin/ruff check --fix neko_api neko_terminal tests
+	$(VENV)/bin/ruff format neko_api neko_terminal neko_visit tests
+	$(VENV)/bin/ruff check --fix neko_api neko_terminal neko_visit tests
 
-check: $(BIN) ## 全部檢查一次：格式、lint、測試、Claude Code 外掛
-	$(VENV)/bin/ruff format --check neko_api neko_terminal tests
-	$(VENV)/bin/ruff check neko_api neko_terminal tests
+check: $(VENV)/.visit-ready ## 全部檢查一次：格式、lint、測試、Claude Code 外掛
+	$(VENV)/bin/ruff format --check neko_api neko_terminal neko_visit tests
+	$(VENV)/bin/ruff check neko_api neko_terminal neko_visit tests
+	$(VENV)/bin/mypy --check-untyped-defs --follow-imports=silent neko_visit
 	$(VENV)/bin/pytest -q
 	claude plugin validate mod
 
