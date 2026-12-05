@@ -4,9 +4,9 @@
 
 ## Railway 部署
 
-從包含根目錄 `Dockerfile` 的分支建立 Railway 服務。Railway 會自動用 Dockerfile 建置；清除先前在服務設定中填入的 Build Command、Start Command、`RAILPACK_INSTALL_CMD` 與 `RAILPACK_PYTHON_VERSION`，避免覆寫容器內的安裝與啟動方式。Healthcheck Path 設為 `/health`，保持單一 replica。產生 Railway 公開網域後，先開啟 `https://<網域>/health` 確認回傳 `{"status":"ok"}`，再於桌面程式的「連線服務」欄填入 `wss://<網域>/visit`。
+從包含根目錄 `Dockerfile` 的分支建立 Railway 服務。Railway 會自動用 Dockerfile 建置；清除先前在服務設定中填入的 Build Command、Start Command、`RAILPACK_INSTALL_CMD` 與 `RAILPACK_PYTHON_VERSION`，避免覆寫容器內的安裝與啟動方式。若必須填 Start Command，只填 `python -m neko_visit.service`，不要在 Dockerfile 模式中直接使用 `$PORT`。Healthcheck Path 設為 `/health`，保持單一 replica。產生 Railway 公開網域後，先開啟 `https://<網域>/health` 確認回傳 `{"status":"ok"}`，再於桌面程式的「連線服務」欄填入 `wss://<網域>/visit`。
 
-Dockerfile 在同一個 Python 環境安裝依賴並啟動服務，使用 Railway 提供的 `PORT`。若未設定 `PORT`，本機容器預設使用 8765。服務的邀請狀態只存在單一程序記憶體，不能以多個 worker 或 replica 執行。
+Dockerfile 在同一個 Python 環境安裝依賴並啟動服務；程式直接讀取 Railway 提供的 `PORT`，不依賴 shell 展開。若未設定 `PORT`，本機容器預設只監聽 `127.0.0.1:8765`。服務的邀請狀態只存在單一程序記憶體，不能以多個 worker 或 replica 執行。
 
 ## 啟動服務
 

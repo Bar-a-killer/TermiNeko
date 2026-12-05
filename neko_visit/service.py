@@ -167,8 +167,9 @@ app = create_app()
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="TemiNeko 遠端拜訪連線服務")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    railway_port = os.environ.get("PORT")
+    parser.add_argument("--host", default="0.0.0.0" if railway_port else "127.0.0.1")
+    parser.add_argument("--port", type=int, default=int(railway_port) if railway_port else 8765)
     parser.add_argument("--stun", default=os.environ.get("NEKO_VISIT_STUN"))
     args = parser.parse_args()
     import uvicorn

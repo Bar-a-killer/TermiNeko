@@ -1,7 +1,21 @@
+import sys
+from unittest.mock import patch
+
 from fastapi.testclient import TestClient
 
 from neko_visit.crypto import Invitation
-from neko_visit.service import create_app
+from neko_visit.service import create_app, main
+
+
+def test_service_uses_railway_port_without_shell_expansion(monkeypatch):
+    monkeypatch.setenv("PORT", "4321")
+    monkeypatch.setattr(sys, "argv", ["neko-visit-service"])
+
+    with patch("uvicorn.run") as run:
+        main()
+
+    assert run.call_args.kwargs["host"] == "0.0.0.0"
+    assert run.call_args.kwargs["port"] == 4321
 
 
 def test_visit_requires_both_approvals_and_relays_opaque_packets():
