@@ -39,9 +39,12 @@ def test_weight_has_floor():
 
 def test_overeating_becomes_weight():
     c = cat(belly=0.0)
-    extra = c.eat(need(IDEAL) + 700)
-    assert extra == pytest.approx(700)
-    assert c.w == pytest.approx(IDEAL + 0.1)
+    kcal = need(IDEAL) * 1.5 + 700
+    extra = c.eat(kcal)
+    assert extra > 0
+    assert c.w == pytest.approx(IDEAL + extra / KCAL_PER_KG)
+    assert c.belly == pytest.approx(need(c.w) * 1.5)
+    assert c.belly + extra == pytest.approx(kcal)
 
 
 def test_feed_and_message():
