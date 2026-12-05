@@ -3,12 +3,20 @@
 import base64
 import hashlib
 import json
+from concurrent.futures import Future
+from contextlib import nullcontext
+from os import terminal_size
 
+import pyte
 import pytest
+from pyte import modes
+from wcwidth import wcswidth
 
+from neko_terminal import shell, terminal
 from neko_terminal.animation import act, read_pane, state
+from neko_terminal.care import StatusLine
 from neko_terminal.cli import main
-from neko_terminal.shell import SYNC_OFF, SYNC_ON, Display, Overlay
+from neko_terminal.shell import SYNC_OFF, SYNC_ON, Display, Overlay, bar_text
 
 
 @pytest.mark.parametrize(
@@ -90,6 +98,135 @@ def test_prompt_edits_leave_cat_and_bar_intact():
         assert not display.bar_erased
         sent.extend(shown)
     assert sent == b"".join(parts)
+
+
+@pytest.mark.parametrize("cols", [1, 12, 24, 40, 80])
+def test_feeding_message_fits_on_one_terminal_row(cols):
+    text = bar_text("吃了 40 克\r\n（50 kcal）\t吃飽了", cols)
+    assert all(char.isprintable() for char in text)
+    assert 0 <= wcswidth(text) < cols
+
+
+def test_fullscreen_narrow_pane_redraw_stays_on_first_row(monkeypatch):
+    screen = pyte.Screen(12, 2)
+    stream = pyte.Stream(screen)
+    polls = iter([([], [], []), ([0], [], [])])
+
+    def select(*args):
+        assert screen.display[0].startswith("視窗太小")
+        assert not screen.display[1].strip()
+        return next(polls)
+
+    monkeypatch.setattr(terminal.os, "get_terminal_size", lambda fd: terminal_size((12, 2)))
+    monkeypatch.setattr(terminal.os, "read", lambda fd, size: b"q")
+    monkeypatch.setattr(terminal.select, "select", select)
+    monkeypatch.setattr(terminal, "emit", stream.feed)
+    monkeypatch.setattr(terminal, "raw_terminal", nullcontext)
+
+    terminal.fullscreen("小黑", None)
+
+    assert modes.DECAWM in screen.mode
+
+
+@pytest.mark.parametrize("wrap", [False, True])
+def test_status_bar_stays_on_bottom_row_and_restores_shell_mode(wrap):
+    display = Display(40, 4)
+    terminal = pyte.Screen(40, 5)
+    stream = pyte.Stream(terminal)
+    toggle = b"\x1b[?7h" if wrap else b"\x1b[?7l"
+    stream.feed(display.process(toggle + b"prompt> ").decode())
+
+    for text in ("餵食中…", "肚子49%"):
+        update = display.status_bar(text, 40, 5)
+        stream.feed(display.packet(b"", b"", update).decode())
+        assert terminal.display[4].strip().startswith(text)
+        assert terminal.display[0].strip() == "prompt>"
+        assert (terminal.cursor.y, terminal.cursor.x) == (0, 8)
+        assert (modes.DECAWM in terminal.mode) == wrap
+
+
+def test_feeding_status_is_removed_when_terminal_grows(monkeypatch, capsys):
+    terminal = pyte.Screen(40, 5)
+    stream = pyte.Stream(terminal)
+    pending = Future()
+    sizes = iter([terminal_size((40, 5)), terminal_size((40, 7)), terminal_size((40, 7))])
+    reads = iter([b"\x1d1", b""])
+
+    def ready(*args):
+        stream.feed(capsys.readouterr().out)
+        if not pending.running() and not pending.done():
+            pending.set_running_or_notify_cancel()
+            return [0], [], []
+        if not pending.done():
+            assert "餵食中…" in terminal.display[4]
+            terminal.resize(lines=7)
+            pending.set_result(None)
+            return [], [], []
+        assert terminal.display[4].strip() == ""
+        assert "肚子49%" in terminal.display[6]
+        return [0], [], []
+
+    monkeypatch.setattr(shell.select, "select", ready)
+    monkeypatch.setattr(shell.os, "get_terminal_size", lambda fd: next(sizes))
+    monkeypatch.setattr(shell.os, "read", lambda fd, size: next(reads))
+    monkeypatch.setattr(shell.os, "tcgetpgrp", lambda fd: 1)
+    monkeypatch.setattr(shell, "raw_terminal", nullcontext)
+    monkeypatch.setattr(shell, "winsize", lambda *args: None)
+    monkeypatch.setattr(shell.ThreadPoolExecutor, "submit", lambda *args: pending)
+    monkeypatch.setattr(shell.StatusLine, "get", lambda self: "肚子49%")
+    monkeypatch.setattr(shell.Overlay, "frame", lambda *args: "")
+
+    shell.session(1, 10, 40, 5, "小黑", None)
+
+
+def test_successful_feed_clears_old_output_after_three_seconds(monkeypatch, capsys):
+    terminal = pyte.Screen(40, 5)
+    stream = pyte.Stream(terminal)
+    pending = Future()
+    pending.set_result(None)
+    ticks = iter([0.0, 1.0, 3.0, 4.0, 5.0])
+    reads = iter([b"old output\r\nprompt> ", b"\x1d1", b""])
+    polls = enumerate([[10], [0], [], [], [0]])
+
+    def ready(*args):
+        stream.feed(capsys.readouterr().out)
+        step, ready_fds = next(polls)
+        if step in (2, 3):
+            assert terminal.display[0].strip() == "old output"
+        elif step == 4:
+            assert terminal.display[0].strip() == ""
+            assert terminal.display[1].strip() == "prompt>"
+            assert terminal.display[4].strip().startswith("肚子49%")
+            assert (terminal.cursor.y, terminal.cursor.x) == (1, 8)
+        return ready_fds, [], []
+
+    monkeypatch.setattr(shell.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(shell.select, "select", ready)
+    monkeypatch.setattr(shell.os, "get_terminal_size", lambda fd: terminal_size((40, 5)))
+    monkeypatch.setattr(shell.os, "read", lambda fd, size: next(reads))
+    monkeypatch.setattr(shell.os, "tcgetpgrp", lambda fd: 1)
+    monkeypatch.setattr(shell, "raw_terminal", nullcontext)
+    monkeypatch.setattr(shell.ThreadPoolExecutor, "submit", lambda *args: pending)
+    monkeypatch.setattr(shell.StatusLine, "get", lambda self: "肚子49%")
+    monkeypatch.setattr(shell.Overlay, "frame", lambda *args: "")
+    shell.session(1, 10, 40, 5, "小黑", None)
+
+
+def test_status_refresh_after_feeding_with_external_core(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    status_file = tmp_path / "status"
+    status_file.write_text("肚子33%")
+    core = tmp_path / "neko-core"
+    core.write_text('#!/bin/sh\ncat "$NEKO_TEST_STATUS"\n')
+    core.chmod(0o700)
+    monkeypatch.setenv("NEKO_CORE", str(core))
+    monkeypatch.setenv("NEKO_TEST_STATUS", str(status_file))
+    status = StatusLine()
+
+    assert status.get() == "肚子33%"
+    status_file.write_text("肚子49%")
+    status.invalidate()
+    assert status.get() == "肚子49%"
 
 
 @pytest.mark.parametrize(

@@ -65,7 +65,7 @@ def fullscreen(name, path):
     }
     with raw_terminal():
         try:
-            emit("\x1b[?1049h\x1b[?25l\x1b[2J")
+            emit("\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J")
             while True:
                 w, rows = os.get_terminal_size(0)
                 out = []
@@ -74,7 +74,8 @@ def fullscreen(name, path):
                     last_size = w, rows
                 k = fit_scale(w, (rows - 1) * 2 / 30 * zoom)
                 if w < 40 or rows < 8:
-                    out.append("\x1b[H視窗太小了（至少 40×8），q 離開")
+                    hint = fit_text("視窗太小了（至少 40×8），q 離開", max(0, w - 1))
+                    out.append("\x1b[H\x1b[2K" + hint)
                 else:
                     width = world_width(w, k)
                     t = now()
@@ -92,13 +93,16 @@ def fullscreen(name, path):
                     keys = f"e 吃飯  p 摸摸  b 丟球  c 叫牠  j 跳  n 哄睡  +/- 大小（×{k:.1f}）  q 離開 "
                     if wcswidth(left + keys) + 2 > w:
                         keys = "e吃 p摸 b球 c叫 j跳 n睡 ±大小 q離開 "
-                    left = fit_text(left, max(0, w - wcswidth(keys) - 1))
+                    width = w - 1
+                    keys = fit_text(keys, width)
+                    left = "".join(char if char.isprintable() else " " for char in left)
+                    left = fit_text(left, width - wcswidth(keys))
                     out.extend(
                         (
                             cursor(rows - 1, 0),
-                            "\x1b[0;2m",
+                            "\x1b[0;2m\x1b[2K",
                             left,
-                            " " * max(0, w - wcswidth(left + keys)),
+                            " " * max(0, width - wcswidth(left + keys)),
                             keys,
                             "\x1b[0m",
                         )
@@ -123,4 +127,4 @@ def fullscreen(name, path):
                         elif ch == "0":
                             zoom = 1.0
         finally:
-            emit("\x1b[0m\x1b[?25h\x1b[?1049l")
+            emit("\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l")

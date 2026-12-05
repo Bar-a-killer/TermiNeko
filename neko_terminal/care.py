@@ -16,7 +16,12 @@ def request(op, *args):
     override = os.environ.get("NEKO_CORE")
     if override:
         command = [override] if os.path.isfile(override) else shlex.split(override)
-        result = subprocess.run([*command, op, *args], capture_output=True, text=True, check=False)
+        timeout = 5 if op in ("feed", "line") else None
+        try:
+            result = subprocess.run([*command, op, *args], capture_output=True, text=True, check=False, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            message = "餵食逾時，請查看目前狀態" if op == "feed" else "讀取狀態逾時"
+            raise ValueError(message) from exc
         if op == "line" and result.returncode == 0:
             return {"message": result.stdout.strip()}
         try:
@@ -50,6 +55,9 @@ class StatusLine:
         self.text = ""
         self.checked = -float("inf")
         self.saved = None
+
+    def invalidate(self):
+        self.checked = -float("inf")
 
     def get(self):
         path = default_path()

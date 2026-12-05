@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pyte
 from pyte import graphics, modes
+from wcwidth import wcswidth
 
 from .animation import Frame, act, fit_scale, now, read_pane, seed_at, state, world_width
 from .care import StatusLine, feed
@@ -35,6 +36,20 @@ PRIVATE_MODE = re.compile(r"\x1b\[\?([\d;]+)([lh])")
 CELL_EDIT = re.compile(r"\x1b\[\??(\d*)([JKXP@ST])")
 CONTROL = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[\]PX^_][\s\S]*?(?:\x07|\x1b\\)|[ -/]*[0-~])")
 ANSI_COLORS = {v: k for k, v in {**graphics.FG_ANSI, **graphics.FG_AIXTERM}.items()}
+
+
+def bar_text(text, cols):
+    width = max(0, cols - 1)  # Leave the last column clear to avoid terminal wrapping.
+    text = "".join(char if char.isprintable() else " " for char in text)
+    keys = "Ctrl+] → 1乾糧  2濕食  3零食"
+    if wcswidth(keys) + 12 > width:
+        keys = "Ctrl+] → 1/2/3 餵食"
+    if wcswidth(keys) + 4 > width:
+        keys = "Ctrl+] 餵食"
+    if wcswidth(keys) + 2 > width:
+        return fit_text(keys, width)
+    left = fit_text(" " + text, width - wcswidth(keys) - 2)
+    return left + " " * (width - wcswidth(left + keys)) + keys
 
 
 def log(text):
@@ -236,6 +251,24 @@ class Display:
         before, after = self.cursor_guard()
         return before + text + after
 
+    def status_bar(self, text, cols, rows):
+        wrap = "\x1b[?7h" if modes.DECAWM in self.screen.mode else ""
+        return cursor(rows - 1, 0) + "\x1b[?7l\x1b[0;48;5;236;38;5;250m\x1b[2K" + bar_text(text, cols) + wrap
+
+    def clear_around_prompt(self):
+        scr = self.screen
+        row = scr.cursor.y
+        update = "\x1b[0m"
+        if row:
+            update += cursor(row - 1, scr.columns - 1) + "\x1b[1J"
+        if row + 1 < scr.lines:
+            update += cursor(row + 1, 0) + "\x1b[J"
+        for other in tuple(scr.buffer):
+            if other != row:
+                del scr.buffer[other]
+        self.index()
+        return update
+
     def packet(self, erased, shown, update):
         """Present the shell bytes and any overlay changes in a single write."""
         if erased or update:
@@ -426,7 +459,7 @@ def session(pid, master, cols, rows, name, path):
     status = StatusLine()
     armed = dozing = False
     busy_since = None
-    pending_feed = None
+    pending_feed = clear_at = None
     message, last_bar = "", None
     until = next_frame = next_fg = 0.0
     with raw_terminal(), ThreadPoolExecutor(max_workers=1) as worker:
@@ -437,7 +470,11 @@ def session(pid, master, cols, rows, name, path):
                 t = time.monotonic()
                 new_size = os.get_terminal_size(0)
                 if new_size != (cols, rows):
-                    emit(display.decorate(cat.paint({}, display)))
+                    update = cat.paint({}, display)
+                    if new_size.lines > rows:
+                        # The former status row is now part of the shell surface.
+                        update += cursor(rows - 1, 0) + "\x1b[0m\x1b[2K"
+                    emit(display.decorate(update))
                     cols, rows = new_size
                     inner = max(1, rows - 1)
                     winsize(master, cols, inner)
@@ -456,6 +493,7 @@ def session(pid, master, cols, rows, name, path):
                             if 49 <= b <= 51 and pending_feed is None:
                                 food = ("dry", "wet", "treat")[b - 49]
                                 pending_feed = worker.submit(feed, food, path)
+                                clear_at = None
                             elif b == 29:
                                 send.append(b)
                         elif b == 29:
@@ -463,6 +501,7 @@ def session(pid, master, cols, rows, name, path):
                         else:
                             send.append(b)
                     while send:
+                        clear_at = None
                         del send[: os.write(master, send)]
                 erased = shown = b""
                 if master in ready:
@@ -495,20 +534,43 @@ def session(pid, master, cols, rows, name, path):
                         if dozing:
                             act("wake", WIDTH, fit_scale(WIDTH, clamp(display.screen.lines / 33, 0.4, 1)), name, path)
                             dozing = False
+                update = ""
                 if pending_feed and pending_feed.done():
                     try:
-                        message = pending_feed.result()
+                        pending_feed.result()
                     except (ValueError, OSError) as exc:
                         message = str(exc)
+                        until = t + 4
+                    else:
+                        message, until = "", 0.0
+                        clear_at = t + 3
+                        update = cat.paint({}, display)
+                        next_frame = t
+                        last_bar = None
                     pending_feed = None
-                    until = t + 4
-                update = ""
+                    status.invalidate()
+                if (
+                    clear_at is not None
+                    and t >= clear_at
+                    and not display.alternate
+                    and not display.synchronized
+                    and os.tcgetpgrp(master) == pid
+                ):
+                    update += cat.paint({}, display) + display.clear_around_prompt()
+                    clear_at = None
+                    last_bar = None
+                    next_frame = t
                 if t >= next_frame:
                     next_frame = t + 0.08
-                    update = cat.frame(display, path, now())
-                text = message if t < until else "餵食中…" if pending_feed else status.get() or name
+                    update += cat.frame(display, path, now())
+                if pending_feed:
+                    text = "餵食中…"
+                elif t < until:
+                    text = message
+                else:
+                    text = status.get() or name
                 if text != last_bar:
-                    update += cursor(rows - 1, 0) + "\x1b[0;48;5;236;38;5;250m\x1b[2K" + fit_text(" " + text, cols - 1)
+                    update += display.status_bar(text, cols, rows)
                     last_bar = text
                 packet = display.packet(erased, shown, update)
                 if packet:
