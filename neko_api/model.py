@@ -13,6 +13,7 @@ from datetime import datetime
 from enum import Enum
 
 KCAL_PER_KG = 7000.0  # 體重每變化 1 kg 約等於 7000 kcal
+BELLY_CAPACITY = 1.5  # 肚子最多存每日需求的 150%
 FACTOR = 1.2  # 結紮成貓
 IDEAL = 4.0  # 理想體重（kg）
 FLOOR = IDEAL * 0.72  # 體重下限：太久沒回來，鄰居會幫忙餵
@@ -192,15 +193,26 @@ class Cat:
         self.pass_time(dt, n)
 
     def eat(self, kcal: float) -> float:
-        """吃下 kcal；一天份以上的熱量存不住，直接變成體重。回傳多出來的 kcal。"""
+        """吃下 kcal；超過肚子容量的熱量轉成體重，並回傳多出的 kcal。"""
         self.belly += kcal
         self.fed_today += kcal
-        extra = self.belly - need(self.w)
-        if extra > 0.0:
-            self.w += extra / KCAL_PER_KG
-            self.belly = min(need(self.w), self.belly - extra)
-            return extra
-        return 0.0
+        overflow = self.belly - BELLY_CAPACITY * need(self.w)
+        if overflow <= 0.0:
+            return 0.0
+
+        # 增重也會提高容量，用二分法找出填滿新容量後剩餘的熱量。
+        low, high = 0.0, overflow
+        tolerance = max(1e-9, overflow * 1e-12)
+        while high - low > tolerance:
+            extra = (low + high) / 2
+            capacity = BELLY_CAPACITY * need(self.w + extra / KCAL_PER_KG)
+            if extra + capacity < self.belly:
+                low = extra
+            else:
+                high = extra
+        self.w += high / KCAL_PER_KG
+        self.belly = BELLY_CAPACITY * need(self.w)
+        return high
 
     def put_in_bowl(self, food: Food, grams: float) -> str:
         """放食物進碗裡（還沒吃）。零食會讓牠馬上開心一點。"""

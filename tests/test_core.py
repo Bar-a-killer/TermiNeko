@@ -48,7 +48,7 @@ def test_eat_from_bowl_bite_by_bite_matches_eating_at_once():
 
 def test_eat_from_bowl_overfull_meal():
     c = Cat.new("測試", now=NOW)
-    c.belly = need(c.w)  # 已經吃飽
+    c.belly = need(c.w) * 1.5  # 肚子已達容量上限
     c.joy = 50
     c.put_in_bowl(FOODS["dry"], 20)
     msg = None
@@ -56,7 +56,9 @@ def test_eat_from_bowl_overfull_meal():
         msg = c.eat_from_bowl(5, NOW)
     assert "吃太撐" in msg
     assert c.joy == 45
-    assert c.w == pytest.approx(4.0 + 76 / KCAL_PER_KG, rel=1e-3)
+    assert c.w > 4.0
+    assert c.belly == pytest.approx(need(c.w) * 1.5)
+    assert c.belly + (c.w - 4.0) * KCAL_PER_KG == pytest.approx(need(4.0) * 1.5 + 76)
 
 
 def test_eat_from_empty_bowl():
@@ -80,6 +82,18 @@ def test_meal_survives_save_and_load():
 
 
 # ───────── core.run ─────────
+
+
+def test_feed_increases_satiety_above_one_day_and_caps_at_150_percent(store):
+    core.run({"op": "adopt"}, store, now=NOW)
+    fed = core.run({"op": "feed", "food": "wet", "grams": 200}, store, now=NOW)
+    assert 100 < fed["cat"]["belly_pct"] < 150
+    assert fed["cat"]["weight_kg"] == 4.0
+
+    capped = core.run({"op": "feed", "food": "wet", "grams": 200}, store, now=NOW)
+    assert capped["cat"]["belly_pct"] == 150
+    status = core.run({"op": "line"}, store, now=NOW)
+    assert "肚子150%" in status["message"]
 
 
 def test_status_fields(store):
