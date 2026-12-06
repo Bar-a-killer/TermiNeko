@@ -89,3 +89,32 @@ def test_windows_invite_handler_registers_for_current_user(tmp_path, monkeypatch
 
     assert values[(r"Software\Classes\temineko", "URL Protocol")] == ""
     assert values[(r"Software\Classes\temineko\shell\open\command", "")] == f'"{executable}" "%1"'
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Qt desktop imports require Windows CI")
+def test_host_sees_wallpaper_warning_before_confirming(monkeypatch):
+    from neko_visit import desktop
+
+    prompts = []
+    answers = iter((2, 1))
+    fake_box = SimpleNamespace(
+        StandardButton=SimpleNamespace(Yes=1, No=2),
+        question=lambda *args: (prompts.append(args), next(answers))[1],
+    )
+    monkeypatch.setattr(desktop, "QMessageBox", fake_box)
+    approvals = []
+    declines = []
+    window = SimpleNamespace(
+        role="host",
+        network=SimpleNamespace(confirm=lambda: approvals.append(True)),
+        _end_visit=lambda: declines.append(True),
+    )
+
+    desktop.VisitWindow._on_event(window, {"type": "pending"})
+    assert "桌布" in prompts[0][2]
+    assert prompts[0][4] == fake_box.StandardButton.No
+    assert approvals == []
+    assert declines == [True]
+
+    desktop.VisitWindow._on_event(window, {"type": "pending"})
+    assert approvals == [True]

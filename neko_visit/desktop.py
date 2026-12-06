@@ -209,6 +209,7 @@ class VisitWindow(QMainWindow):
         self.share_revision = 0
         self.preview_pending: Future | None = None
         self.wallpaper: Image.Image | None = None
+        self.wallpaper_override: Path | None = None
         self.local_image: Image.Image | None = None
         self.visitor_image: Image.Image | None = None
         self.positions = CatPositions()
@@ -292,9 +293,8 @@ class VisitWindow(QMainWindow):
         self.setFixedSize(440, 515)
 
     def _wallpaper_path(self) -> Path | None:
-        stored = self.settings.value("wallpaper")
-        if stored and Path(str(stored)).is_file():
-            return Path(str(stored))
+        if self.wallpaper_override is not None and self.wallpaper_override.is_file():
+            return self.wallpaper_override
         return discover_wallpaper()
 
     def _load_wallpaper(self) -> bool:
@@ -315,7 +315,7 @@ class VisitWindow(QMainWindow):
         chosen, _ = QFileDialog.getOpenFileName(self, "選擇接待者桌布", "", "圖片 (*.png *.jpg *.jpeg *.webp)")
         if not chosen:
             return False
-        self.settings.setValue("wallpaper", chosen)
+        self.wallpaper_override = Path(chosen)
         return self._load_wallpaper()
 
     def _start_connection(self, invitation: Invitation, role: str) -> None:
@@ -490,7 +490,13 @@ class VisitWindow(QMainWindow):
             else:
                 self._end_visit()
         elif kind == "pending" and self.role == "host":
-            answer = QMessageBox.question(self, "接受拜訪", "讓對方的貓咪出現在你的桌面嗎？")
+            answer = QMessageBox.question(
+                self,
+                "接受拜訪並顯示桌布",
+                "接受後，對方的小視窗會看到你的桌布與貓咪。應用程式畫面只會在你另外開啟分享時顯示。確定接受嗎？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
             if answer == QMessageBox.StandardButton.Yes and self.network:
                 self.network.confirm()
             else:
