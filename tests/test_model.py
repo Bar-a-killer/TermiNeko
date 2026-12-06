@@ -47,6 +47,24 @@ def test_overeating_becomes_weight():
     assert c.belly + extra == pytest.approx(kcal)
 
 
+@pytest.mark.parametrize("satiety", [1.0, 1.25, 1.49, 1.5])
+def test_time_turns_surplus_satiety_into_weight(satiety):
+    daily_need = need(IDEAL)
+    c = cat(belly=daily_need * satiety)
+    initial_belly = c.belly
+    c.tick(NOW + 3600)
+
+    assert c.belly / need(c.w) < satiety
+    assert c.w == pytest.approx(IDEAL + (daily_need / 24 / KCAL_PER_KG if satiety > 1 else 0))
+    assert c.belly + (c.w - IDEAL) * KCAL_PER_KG == pytest.approx(initial_belly - daily_need / 24)
+
+    c.tick(NOW + 18 * 3600)
+    assert c.belly < need(c.w)
+    weight_after_digesting = c.w
+    c.tick(NOW + 19 * 3600)
+    assert c.w == weight_after_digesting
+
+
 def test_feed_and_message():
     c = cat(belly=0.0)
     msg = c.feed(FOODS["wet"], 40, NOW)
