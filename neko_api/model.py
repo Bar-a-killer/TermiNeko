@@ -168,14 +168,25 @@ class Cat:
         self.log.append((stamp(time.time() if now is None else now), msg))
 
     def pass_time(self, dt: float, now: float | None = None) -> None:
-        """經過 dt 秒：消耗熱量、肚子空了就掉體重、沒人陪就無聊。"""
+        """經過 dt 秒：消耗熱量、把過飽的熱量存成體重、降低心情。"""
         n = time.time() if now is None else now
         d = date_of(n)
         if d != self.day:
             self.day = d
             self.fed_today = 0.0
         days = dt / 86400.0
-        self.belly -= need(self.w) * days
+        daily_need = need(self.w)
+        burned = daily_need * days
+        surplus = self.belly - daily_need
+        if surplus > 0.0 and burned > 0.0:
+            # 過飽期間，消耗與儲存熱量的速率相同。
+            stored = min(burned, surplus / 2.0)
+            # 增重也會提高每日需求，預留這部分熱量給 100% 的門檻。
+            extra_need = need(self.w + stored / KCAL_PER_KG) - daily_need
+            stored = min(stored, max((surplus - extra_need) / 2.0, 0.0))
+            self.w += stored / KCAL_PER_KG
+            self.belly -= stored
+        self.belly -= burned
         if self.belly < 0.0:
             self.w += self.belly / KCAL_PER_KG
             self.belly = 0.0
@@ -338,11 +349,7 @@ def simulate(
     out = [{"day": 0, "w": round(c.w, 4), "bcs": c.bcs(), "need": round(need(c.w), 1)}]
     for d in range(1, days + 1):
         for _ in range(meals_per_day):
-            c.belly -= need(c.w) * gap / 86400.0
-            if c.belly < 0.0:
-                c.w += c.belly / KCAL_PER_KG
-                c.belly = 0.0
-            c.w = max(c.w, FLOOR)
+            c.pass_time(gap, (d - 1) * 86400.0)
             portion = daily_kcal / meals_per_day
             if jitter:
                 portion *= 1.0 + rng.uniform(-jitter, jitter)
