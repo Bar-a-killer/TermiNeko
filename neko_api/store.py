@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import time
@@ -10,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from .file_lock import exclusive_file_lock
 from .model import Cat
 
 
@@ -18,7 +18,7 @@ def default_path() -> Path:
     p = os.environ.get("NEKO_STATE")
     if p:
         return Path(p)
-    return Path(os.environ.get("HOME", ".")) / "neko" / "state.json"
+    return Path.home() / "neko" / "state.json"
 
 
 class Store:
@@ -44,8 +44,7 @@ class Store:
         """讀出貓、把時間算到現在、交給你改、存回去。同時間只有一個 request 能改。"""
         n = time.time() if now is None else now
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.path.with_suffix(".lock"), "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with exclusive_file_lock(self.path.with_suffix(".lock")):
             cat = self.load(n)
             cat.tick(n)
             # 碗裡有剩（舊版存檔），牠在你不在的時候吃掉了

@@ -7,6 +7,7 @@
 |---|---|---|
 | `neko_api/` | Python | **所有計算和紀錄**：營養模型、心情、體重、紀錄、存檔（`state.json`）、`neko-core` 指令、HTTP API、體重模擬 |
 | `neko_terminal/` | Python | **畫面和終端機互動**：像素貓動畫、`neko shell`、Claude Code 外掛用的畫面 |
+| `neko_visit/` | Python | **遠端拜訪**：Windows 桌面視窗、邀請、端對端加密與連線服務 |
 | `mod/` | TypeScript | Claude Code 外掛：輸入框上方的貓 |
 | `codex/` | Codex 外掛 | 在對話裡查狀態、餵貓、玩球，和終端機共用存檔 |
 
@@ -25,6 +26,16 @@ make install    # 裝到 ~/.local/bin，之後在哪裡都能直接打 neko shel
 ```
 
 新領養的貓預設叫 **TCSG12**，改名：`.venv/bin/neko-core rename 小黑`。
+
+---
+
+## Windows 桌面拜訪
+
+在 Windows 上安裝桌面依賴後執行 `neko-visit`，或從 Windows 工作流程下載 `TemiNeko-Visit.exe`。也可以在原始碼目錄執行 `./packaging/build_windows.ps1` 建置執行檔。第一次開啟時會替目前使用者註冊 `temineko://` 邀請連結。
+
+主人在桌面程式填入連線服務的 `wss://網域/visit` 位址並產生邀請；朋友貼上邀請連結，雙方確認後開始拜訪。接待者可選擇桌布圖片。應用程式畫面只會在接待者明確開啟分享時傳送，分享期間可隨時停止。Windows 版目前以主要螢幕為拜訪畫面。
+
+此桌面版本目前只啟用 Windows；Linux X11 支援會在實際測試後另行加入。
 
 ---
 

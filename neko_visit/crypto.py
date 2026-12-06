@@ -7,10 +7,11 @@ import binascii
 import json
 import os
 import re
+import secrets
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-from cryptography.exceptions import InvalidSignature, InvalidTag
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, hmac, serialization
 from cryptography.hazmat.primitives.asymmetric import x25519
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -53,7 +54,8 @@ class Invitation:
         return _encode(bytes.fromhex(self.room) + self.secret)
 
     def link(self, service_url: str) -> str:
-        return f"{validate_service_url(service_url)}#{self.code()}"
+        query = urlencode({"service": validate_service_url(service_url)})
+        return f"temineko://visit?{query}#{self.code()}"
 
 
 def validate_service_url(address: str) -> str:
@@ -73,6 +75,18 @@ def validate_service_url(address: str) -> str:
 
 def parse_invitation(text: str, default_service_url: str) -> tuple[str, Invitation]:
     text = text.strip()
+    if text.startswith("temineko:"):
+        parsed = urlsplit(text)
+        parameters = parse_qs(parsed.query)
+        if (
+            parsed.scheme != "temineko"
+            or parsed.netloc != "visit"
+            or parsed.path
+            or set(parameters) != {"service"}
+            or len(parameters["service"]) != 1
+        ):
+            raise ValueError("邀請連結格式不正確")
+        return validate_service_url(parameters["service"][0]), Invitation.from_code(parsed.fragment)
     if "#" in text:
         service_url, code = text.split("#", 1)
         return validate_service_url(service_url), Invitation.from_code(code)
@@ -121,11 +135,10 @@ class SecureSession:
             proof = _decode(hello["proof"])
             if len(public) != 32 or len(proof) != 32:
                 raise ValueError("金鑰長度不正確")
-            mac = hmac.HMAC(self.invitation.secret, hashes.SHA256())
-            mac.update(b"TemiNeko visit hello v1\0" + bytes.fromhex(self.invitation.room) + peer_role.encode() + public)
-            mac.verify(proof)
+            if not secrets.compare_digest(self._proof(peer_role, public), proof):
+                raise ValueError("邀請驗證失敗")
             shared = self._private.exchange(x25519.X25519PublicKey.from_public_bytes(public))
-        except (KeyError, ValueError, InvalidSignature) as exc:
+        except (KeyError, ValueError) as exc:
             raise ValueError("對方無法證明持有邀請碼") from exc
         keys = HKDF(
             algorithm=hashes.SHA256(),
