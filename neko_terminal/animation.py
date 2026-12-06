@@ -190,9 +190,9 @@ class Script:
 
 
 @lru_cache(maxsize=32)
-def idle(width, start):
+def idle(width, start, salt=0):
     sc = Script(width)
-    seed = seed_at(start, 0x5EED)
+    seed = seed_at(start, 0x5EED ^ salt)
     choice = (0, 1, 2, 3, 4, 1, 5, 2, 1, 3, 5, 0)[seed % 12]
     home = width // 2
     lo, hi = sc.limits
@@ -442,7 +442,7 @@ def read_pane(path, width):
         return None
 
 
-def state(pane, t, width):
+def state(pane, t, width, *, idle_salt=0):
     anchor = 0.0
     if pane and t >= pane.start:
         sc = pane.script
@@ -471,7 +471,7 @@ def state(pane, t, width):
             return st
         anchor = pane.start + sc.t
     start = anchor + max(0, floor((t - anchor) / 20)) * 20
-    return idle(width, start).evaluate(t - start, t)
+    return idle(width, start, idle_salt).evaluate(t - start, t)
 
 
 MESSAGES = {
@@ -488,20 +488,22 @@ MESSAGES = {
 }
 
 
-def act(what, cols, scale, name, path):
+def act(what, cols, scale, name, path, *, idle_salt=0):
     if what not in MESSAGES:
         return "可以用：eat（吃飯）、pet（摸摸）、play（丟球）、call（叫牠）、jump（跳）、nap（哄睡）"
     cols = clamp(cols, 40, 400)
     width = world_width(cols, fit_scale(cols, scale))
     t = now()
-    frame = state(read_pane(path, width), t, width)
+    frame = state(read_pane(path, width), t, width, idle_salt=idle_salt)
     data = {"act": what, "t": t, "w": width, "from": frame.origin()}
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
-        try:
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+            tmp_path = Path(tmp.name)
             json.dump(data, tmp)
-            tmp.flush()
-            os.replace(tmp.name, path)
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     return MESSAGES[what].format(name)

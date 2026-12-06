@@ -19,15 +19,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.8"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.8", "mypy>=1.15"]
+visit = ["PySide6-Essentials>=6.8", "Pillow>=11", "cryptography>=44", "websockets>=15", "aiortc>=1.10", "mss>=10"]
+visit-server = ["cryptography>=44", "websockets>=15"]
 
 [project.scripts]
 neko = "neko_terminal.cli:main"
 neko-api = "neko_api.server:main"
 neko-core = "neko_api.cli:main"
+neko-visit = "neko_visit.desktop:main"
+neko-visit-service = "neko_visit.service:main"
 
 [tool.setuptools]
-packages = ["neko_api", "neko_terminal"]
+packages = ["neko_api", "neko_terminal", "neko_visit"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
