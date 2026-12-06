@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -182,6 +183,30 @@ class CatOverlay(QWidget):
         painter.end()
 
 
+class LoadingWindow(QWidget):
+    """Show startup progress while the first cat frame is being prepared."""
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+        self.setWindowTitle("TemiNeko")
+        self.setFixedSize(320, 120)
+        self.setStyleSheet(
+            "QWidget { background: #1e1b27; color: #ffebcc; }"
+            "QProgressBar { background: #35303e; border: 0; border-radius: 4px; }"
+            "QProgressBar::chunk { background: #f5a250; border-radius: 4px; }"
+        )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 24, 28, 24)
+        title = QLabel("TemiNeko 正在載入…")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(title)
+        progress = QProgressBar()
+        progress.setRange(0, 0)
+        progress.setTextVisible(False)
+        progress.setFixedHeight(8)
+        layout.addWidget(progress)
+
+
 class VisitWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -214,6 +239,7 @@ class VisitWindow(QMainWindow):
         self.visitor_image: Image.Image | None = None
         self.positions = CatPositions()
         self.pool = ThreadPoolExecutor(max_workers=1)
+        self.first_render_ready = False
         self.render_future: Future | None = self.pool.submit(self._render_local)
         self._build_ui()
         self.render_timer = QTimer(self)
@@ -396,6 +422,7 @@ class VisitWindow(QMainWindow):
                 self.network.send(
                     {"type": "cat", "image": _encode_image(self.local_image, "PNG"), "x": self.positions.local}
                 )
+        self.first_render_ready = True
         self.render_future = self.pool.submit(self._render_local)
 
     def _capture(self, rect: tuple[int, int, int, int]) -> Image.Image:
@@ -617,15 +644,40 @@ def main() -> None:
         print("TemiNeko 桌面程式已經開啟，或無法取得程式鎖。", file=sys.stderr)
         raise SystemExit(2)
     try:
+        screen = app.primaryScreen()
+        if screen is None:
+            raise RuntimeError("找不到桌面螢幕")
+        loading = LoadingWindow()
+        loading.move(screen.availableGeometry().center() - loading.rect().center())
+        loading.show()
+        app.processEvents()
+        try:
+            import pyi_splash  # type: ignore[import-untyped]
+
+            pyi_splash.close()
+        except (ImportError, RuntimeError):
+            pass
         window = VisitWindow()
         window.invite_receiver = InviteReceiver(server_name, window.open_invitation)
         try:
             register_windows_protocol(Path(sys.argv[0]))
         except OSError as exc:
             window.status_label.setText(f"無法註冊邀請連結，仍可貼上連結：{exc}")
-        window.show()
-        if incoming:
-            QTimer.singleShot(0, lambda: window.open_invitation(incoming))
+        startup_timer = QTimer(window)
+
+        def finish_startup() -> None:
+            if not window.first_render_ready:
+                window._update_local()
+            if not window.first_render_ready:
+                return
+            startup_timer.stop()
+            window.show()
+            loading.close()
+            if incoming:
+                QTimer.singleShot(0, lambda: window.open_invitation(incoming))
+
+        startup_timer.timeout.connect(finish_startup)
+        startup_timer.start(100)
         raise SystemExit(app.exec())
     finally:
         lock.unlock()

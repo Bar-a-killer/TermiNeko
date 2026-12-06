@@ -12,6 +12,7 @@ try {
 
     python -m PyInstaller `
         --noconfirm --clean --onefile --windowed `
+        --splash packaging/splash.png `
         --name TemiNeko-Visit `
         --collect-all aiortc `
         --collect-all av `

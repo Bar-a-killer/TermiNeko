@@ -3,7 +3,7 @@ name: Windows desktop visit
 on:
   workflow_dispatch:
   push:
-    branches: [integration/windows-visit]
+    branches: [integration/windows-loading]
     paths:
       - .github/workflows/windows-visit.yml
       - neko_api/**
@@ -11,6 +11,7 @@ on:
       - neko_visit/**
       - packaging/build_windows.ps1
       - packaging/windows_entry.py
+      - packaging/splash.png
       - pyproject.toml
       - tests/test_visit_*.py
       - tests/test_core.py
