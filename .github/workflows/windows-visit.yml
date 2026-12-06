@@ -1,0 +1,62 @@
+name: Windows desktop visit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/windows-loading]
+    paths:
+      - .github/workflows/windows-visit.yml
+      - neko_api/**
+      - neko_terminal/**
+      - neko_visit/**
+      - packaging/build_windows.ps1
+      - packaging/windows_entry.py
+      - packaging/splash.png
+      - pyproject.toml
+      - tests/test_visit_*.py
+      - tests/test_core.py
+      - tests/test_api.py
+  pull_request:
+    branches: [port/python-terminal]
+
+jobs:
+  test-and-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install -e '.[dev,visit]'
+      - name: Test Windows-compatible modules
+        run: >-
+          python -m pytest -q
+          tests/test_visit_crypto.py
+          tests/test_visit_service.py
+          tests/test_visit_client.py
+          tests/test_visit_preview.py
+          tests/test_visit_cat_image.py
+          tests/test_visit_windows.py
+          tests/test_core.py
+          tests/test_api.py
+      - name: Build executable
+        shell: pwsh
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          & (Join-Path $env:GITHUB_WORKSPACE 'packaging/build_windows.ps1')
+      - name: Check packaged imports
+        shell: pwsh
+        run: |
+          $env:TEMINEKO_STARTUP_ERROR_LOG = Join-Path $env:RUNNER_TEMP 'temineko-startup-error.log'
+          $app = Start-Process -FilePath (Resolve-Path './dist/TemiNeko-Visit.exe').Path -ArgumentList '--check-install' -Wait -PassThru
+          if ($null -eq $app.ExitCode -or $app.ExitCode -ne 0) {
+            if (Test-Path $env:TEMINEKO_STARTUP_ERROR_LOG) {
+              Get-Content $env:TEMINEKO_STARTUP_ERROR_LOG
+            }
+            throw "Packaged app failed to start (exit code $($app.ExitCode))."
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TemiNeko-Visit-Windows
+          path: dist/TemiNeko-Visit.exe

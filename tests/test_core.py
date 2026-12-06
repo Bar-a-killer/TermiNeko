@@ -146,9 +146,15 @@ def test_cli_parse():
 
 
 def _neko_core(args, tmp_path, stdin=None):
-    env = {"NEKO_STATE": str(tmp_path / "state.json"), "HOME": str(tmp_path), "PATH": ""}
+    env = {"NEKO_STATE": str(tmp_path / "state.json"), "HOME": str(tmp_path), "PATH": "", "PYTHONIOENCODING": "cp1252"}
     return subprocess.run(
-        [sys.executable, "-m", "neko_api.cli", *args], input=stdin, capture_output=True, text=True, env=env, check=False
+        [sys.executable, "-m", "neko_api.cli", *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        check=False,
     )
 
 
@@ -157,6 +163,6 @@ def test_cli_one_shot(tmp_path):
     assert p.returncode == 0
     assert json.loads(p.stdout)["message"].endswith("吃了 40 克（40 kcal）")
     p = _neko_core(["line"], tmp_path)
-    assert p.returncode == 0 and "kg" in p.stdout and not p.stdout.startswith("{")
+    assert p.returncode == 0 and "kg" in p.stdout and "肚子" in p.stdout and not p.stdout.startswith("{")
     p = _neko_core(["feed", "pizza"], tmp_path)
     assert p.returncode == 1 and not json.loads(p.stdout)["ok"]

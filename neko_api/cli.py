@@ -44,6 +44,9 @@ def _parse(argv: list[str]) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Windows pipes can default to a legacy code page that cannot print Chinese text.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:] if argv is None else argv
     if args[:1] in (["-h"], ["--help"], ["help"]):
         print(__doc__)
