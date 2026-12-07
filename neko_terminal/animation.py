@@ -12,7 +12,7 @@ from functools import lru_cache
 from math import copysign, cos, floor, isfinite, pi, sin
 from pathlib import Path
 
-from .poses import KEYS, NODES, Pose, clamp, common, mix, smooth, special
+from .poses import EAT_LOW, KEYS, NODES, Pose, clamp, common, mix, smooth, special
 
 
 def now():
@@ -290,7 +290,7 @@ def action(act, origin, width):
         sc.caption = "正在吃飯"
         sc.go("Eat")
         sc.marks["eat0"] = sc.t
-        sc.hold(6.5, "Eat")
+        sc.push(6.5, EAT_LOW, "Eat", sc.x, sc.f, "Eat")
         sc.marks["eat1"] = sc.t
         sc.caption = "吃飽了"
         sc.go("Stand")

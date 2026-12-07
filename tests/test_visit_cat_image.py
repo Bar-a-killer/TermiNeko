@@ -61,3 +61,21 @@ def test_blue_desktop_bowl_empties_without_moving():
         assert bowl.image().getpixel((8, 5)) == (91, 141, 217, 255)
     assert full.image().getpixel((8, 0)) == (154, 98, 50, 255)
     assert empty.image().getpixel((8, 0))[3] == 0
+
+
+def test_first_bites_reach_food_above_the_rim_then_lower_as_the_bowl_empties():
+    from neko_terminal.animation import action
+    from neko_terminal.geometry import MUZZLE, primitives
+
+    meal = action("eat", None, 160)
+    start = meal.marks["eat0"]
+    end = meal.marks["eat1"]
+    heights = []
+    for i in range(int((end - start) * 30)):
+        elapsed = start + i / 30
+        parts = primitives(meal.evaluate(elapsed, elapsed).pose)
+        muzzle = parts[parts["part"] == MUZZLE]
+        heights.append(min((muzzle["ay"] - muzzle["r1"]).min(), (muzzle["by"] - muzzle["r2"]).min()))
+
+    assert min(heights[:60]) >= 4  # Top of the blue rim in scene.bowl_layer.
+    assert min(heights[-30:]) < min(heights[:60])
