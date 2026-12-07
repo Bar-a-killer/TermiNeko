@@ -17,7 +17,7 @@ from pathlib import Path
 
 import mss
 from PIL import Image
-from PySide6.QtCore import QLockFile, QObject, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QLockFile, QObject, QRect, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -48,6 +48,8 @@ from .preview import CatPositions, PreviewReceipt, VisitPreview
 WORLD_WIDTH = 160
 SPRITE_WIDTH = 96
 SPRITE_HEIGHT = 64
+DESKTOP_FPS = 30
+PREVIEW_FPS = 15
 
 
 def _pixmap(image: Image.Image) -> QPixmap:
@@ -160,21 +162,33 @@ class CatOverlay(QWidget):
         self.local_away = False
         self.sharing = False
 
+    def _sprite_rect(self, pixmap: QPixmap, x: float) -> QRect:
+        return QRect(
+            round(x * self.width()) - pixmap.width() // 2,
+            self.height() - pixmap.height(),
+            pixmap.width(),
+            pixmap.height(),
+        )
+
+    def update_sprite(self, pixmap: QPixmap, x: float, *, visitor: bool = False) -> None:
+        previous, previous_x = (self.visitor, self.visitor_x) if visitor else (self.local, self.local_x)
+        if visitor:
+            self.visitor, self.visitor_x = pixmap, x
+        else:
+            self.local, self.local_x = pixmap, x
+            if self.local_away:
+                return
+        if previous is not None:
+            self.update(self._sprite_rect(previous, previous_x))
+        self.update(self._sprite_rect(pixmap, x))
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         if self.local is not None and not self.local_away:
-            painter.drawPixmap(
-                round(self.local_x * self.width()) - self.local.width() // 2,
-                self.height() - self.local.height(),
-                self.local,
-            )
+            painter.drawPixmap(self._sprite_rect(self.local, self.local_x), self.local)
         if self.visitor is not None:
-            painter.drawPixmap(
-                round(self.visitor_x * self.width()) - self.visitor.width() // 2,
-                self.height() - self.visitor.height(),
-                self.visitor,
-            )
+            painter.drawPixmap(self._sprite_rect(self.visitor, self.visitor_x), self.visitor)
         if self.sharing:
             painter.fillRect(8, 8, 272, 34, QColor(155, 24, 24, 230))
             painter.setPen(QColor("white"))
@@ -232,6 +246,7 @@ class VisitWindow(QMainWindow):
         self.preview = VisitPreview()
         self.preview_receipt = PreviewReceipt()
         self.share_revision = 0
+        self.cat_pending: Future | None = None
         self.preview_pending: Future | None = None
         self.wallpaper: Image.Image | None = None
         self.wallpaper_override: Path | None = None
@@ -244,10 +259,12 @@ class VisitWindow(QMainWindow):
         self._build_ui()
         self.render_timer = QTimer(self)
         self.render_timer.timeout.connect(self._update_local)
-        self.render_timer.start(220)
+        self.render_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.render_timer.start(round(1000 / DESKTOP_FPS))
         self.preview_timer = QTimer(self)
         self.preview_timer.timeout.connect(self._send_preview)
-        self.preview_timer.start(350)
+        self.preview_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.preview_timer.start(round(1000 / PREVIEW_FPS))
         self.expiry_timer = QTimer(self)
         self.expiry_timer.timeout.connect(self._check_invite_expiry)
         self.expiry_timer.start(1000)
@@ -418,11 +435,12 @@ class VisitWindow(QMainWindow):
         except Exception as exc:
             self.status_label.setText(f"貓咪畫面暫時無法更新：{exc}")
         else:
-            self.overlay.local = _pixmap(self.local_image)
-            self.overlay.local_x = self.positions.local
-            self.overlay.update()
-            if self.ready and self.role == "owner" and self.network is not None:
-                self.network.send(
+            self.overlay.update_sprite(_pixmap(self.local_image), self.positions.local)
+            if (
+                self.ready and self.role == "owner" and self.network is not None
+                and (self.cat_pending is None or self.cat_pending.done())
+            ):
+                self.cat_pending = self.network.send(
                     {"type": "cat", "image": _encode_image(self.local_image, "PNG"), "x": self.positions.local}
                 )
         self.first_render_ready = True
@@ -559,9 +577,7 @@ class VisitWindow(QMainWindow):
                 if not math.isfinite(position):
                     raise ValueError("貓咪位置不正確")
                 self.positions.visitor = max(0.0, min(1.0, position))
-                self.overlay.visitor = _pixmap(image)
-                self.overlay.visitor_x = self.positions.visitor
-                self.overlay.update()
+                self.overlay.update_sprite(_pixmap(image), self.positions.visitor, visitor=True)
             elif message.get("type") == "share_state" and self.role == "owner":
                 revision = int(message["revision"])
                 sharing = message["sharing"]
@@ -581,6 +597,9 @@ class VisitWindow(QMainWindow):
 
     def _reset_visit(self) -> None:
         self.preview.end_visit()
+        if self.cat_pending is not None:
+            self.cat_pending.cancel()
+            self.cat_pending = None
         if self.preview_pending is not None:
             self.preview_pending.cancel()
             self.preview_pending = None

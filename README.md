@@ -31,7 +31,11 @@ make install    # 裝到 ~/.local/bin，之後在哪裡都能直接打 neko shel
 
 ## Windows 桌面拜訪
 
-在 Windows 上安裝桌面依賴後執行 `neko-visit`，或從 Windows 工作流程下載 `TemiNeko-Visit.exe`。也可以在原始碼目錄執行 `./packaging/build_windows.ps1` 建置執行檔。第一次開啟時會替目前使用者註冊 `temineko://` 邀請連結。
+在 Windows 上安裝桌面依賴後執行 `neko-visit`，或從 [GitHub Releases](https://github.com/Bar-a-killer/TermiNeko/releases) 下載 `TemiNeko-Visit.exe`。也可以在原始碼目錄執行 `./packaging/build_windows.ps1` 建置執行檔。第一次開啟時會替目前使用者註冊 `temineko://` 邀請連結。
+
+桌面動畫目標為 30 FPS，拜訪預覽目標為 15 FPS。
+
+當 `port/python-terminal` 的 Windows 相關變更通過建置與執行檔啟動檢查後，GitHub Actions 會自動建立含有執行檔的 Release。在該分支手動執行 Windows 工作流程也會發行。
 
 主人在桌面程式填入連線服務的 `wss://網域/visit` 位址並產生邀請；朋友貼上邀請連結，雙方確認後開始拜訪。接待者預設使用目前的 Windows 桌布，接受前會看到桌布將對對方顯示的提醒；無法讀取系統桌布時需自行選擇圖片。應用程式畫面只會在接待者明確開啟分享時傳送，分享期間可隨時停止。Windows 版目前以主要螢幕為拜訪畫面。
 

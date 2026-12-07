@@ -118,3 +118,20 @@ def test_host_sees_wallpaper_warning_before_confirming(monkeypatch):
 
     desktop.VisitWindow._on_event(window, {"type": "pending"})
     assert approvals == [True]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Qt desktop imports require Windows CI")
+def test_desktop_and_preview_frame_intervals(monkeypatch):
+    from neko_visit import desktop
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
+    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self: None)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        assert 0 < window.render_timer.interval() <= 34
+        assert 0 < window.preview_timer.interval() <= 67
+    finally:
+        window.close()
+        app.processEvents()
