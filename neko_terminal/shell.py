@@ -22,7 +22,7 @@ from pyte import graphics, modes
 from wcwidth import wcswidth
 
 from .animation import Frame, act, fit_scale, now, read_pane, seed_at, state, world_width
-from .care import StatusLine, feed
+from .care import StatusLine, feed, rebirth
 from .poses import KEYS, clamp, special
 from .scene import scene
 from .terminal import cursor, emit, fit_text, raw_terminal, sgr
@@ -41,11 +41,11 @@ ANSI_COLORS = {v: k for k, v in {**graphics.FG_ANSI, **graphics.FG_AIXTERM}.item
 def bar_text(text, cols):
     width = max(0, cols - 1)  # Leave the last column clear to avoid terminal wrapping.
     text = "".join(char if char.isprintable() else " " for char in text)
-    keys = "Ctrl+] → 1乾糧  2濕食  3零食"
+    keys = "Ctrl+] → 1乾糧  2濕食  3零食  R重生"
     if wcswidth(keys) + 12 > width:
-        keys = "Ctrl+] → 1/2/3 餵食"
+        keys = "Ctrl+] → 1/2/3餵食  R重生"
     if wcswidth(keys) + 4 > width:
-        keys = "Ctrl+] 餵食"
+        keys = "Ctrl+] 1–3/R"
     if wcswidth(keys) + 2 > width:
         return fit_text(keys, width)
     left = fit_text(" " + text, width - wcswidth(keys) - 2)
@@ -459,8 +459,9 @@ def session(pid, master, cols, rows, name, path):
     status = StatusLine()
     armed = dozing = False
     busy_since = None
-    pending_feed = clear_at = None
+    pending_care = clear_at = None
     message, last_bar = "", None
+    rebirth_pending = False
     until = next_frame = next_fg = 0.0
     with raw_terminal(), ThreadPoolExecutor(max_workers=1) as worker:
         try:
@@ -490,9 +491,14 @@ def session(pid, master, cols, rows, name, path):
                     for b in data:
                         if armed:
                             armed = False
-                            if 49 <= b <= 51 and pending_feed is None:
+                            if 49 <= b <= 51 and pending_care is None:
                                 food = ("dry", "wet", "treat")[b - 49]
-                                pending_feed = worker.submit(feed, food, path)
+                                pending_care = worker.submit(feed, food, path)
+                                rebirth_pending = False
+                                clear_at = None
+                            elif b in b"rR" and pending_care is None:
+                                pending_care = worker.submit(rebirth, path)
+                                rebirth_pending = True
                                 clear_at = None
                             elif b == 29:
                                 send.append(b)
@@ -535,19 +541,22 @@ def session(pid, master, cols, rows, name, path):
                             act("wake", WIDTH, fit_scale(WIDTH, clamp(display.screen.lines / 33, 0.4, 1)), name, path)
                             dozing = False
                 update = ""
-                if pending_feed and pending_feed.done():
+                if pending_care and pending_care.done():
                     try:
-                        pending_feed.result()
+                        result = pending_care.result()
                     except (ValueError, OSError) as exc:
                         message = str(exc)
                         until = t + 4
                     else:
-                        message, until = "", 0.0
-                        clear_at = t + 3
+                        if rebirth_pending:
+                            message, until = result, t + 4
+                        else:
+                            message, until = "", 0.0
+                            clear_at = t + 3
                         update = cat.paint({}, display)
                         next_frame = t
                         last_bar = None
-                    pending_feed = None
+                    pending_care = None
                     status.invalidate()
                 if (
                     clear_at is not None
@@ -563,8 +572,8 @@ def session(pid, master, cols, rows, name, path):
                 if t >= next_frame:
                     next_frame = t + 0.08
                     update += cat.frame(display, path, now())
-                if pending_feed:
-                    text = "餵食中…"
+                if pending_care:
+                    text = "重生中…" if rebirth_pending else "餵食中…"
                 elif t < until:
                     text = message
                 else:

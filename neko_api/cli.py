@@ -6,6 +6,7 @@
     neko-core pet | play             摸摸、丟球
     neko-core rename 小黑            改名
     neko-core advance 6              快轉 6 小時（測試用）
+    neko-core rebirth                保留名字和紀錄，恢復初始狀態
     neko-core adopt [名字]           重新領養
     neko-core log [筆數]             最近的紀錄
 

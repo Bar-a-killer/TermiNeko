@@ -96,6 +96,14 @@ def apply(c: Cat, req: dict, now: float | None = None) -> str | None:
             raise OpError(str(e)) from e
     if op == "advance":
         return c.advance(_num(req, "hours", hi=24 * 30), now)
+    if op == "rebirth":
+        new = Cat.new(c.name, now)
+        new.name = c.name
+        new.log = c.log
+        msg = f"{c.name} 重生了！"
+        new.note(msg, now)
+        c.__dict__.update(new.__dict__)
+        return msg
     if op == "adopt":
         new = Cat.new(req.get("name") or None, now)
         c.__dict__.update(new.__dict__)
