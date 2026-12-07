@@ -118,3 +118,50 @@ def test_host_sees_wallpaper_warning_before_confirming(monkeypatch):
 
     desktop.VisitWindow._on_event(window, {"type": "pending"})
     assert approvals == [True]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Qt desktop imports require Windows CI")
+def test_desktop_and_preview_frame_intervals(monkeypatch):
+    from neko_visit import desktop
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
+    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self: None)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        assert 0 < window.render_timer.interval() <= 34
+        assert 0 < window.preview_timer.interval() <= 67
+    finally:
+        window.close()
+        app.processEvents()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Qt desktop imports require Windows CI")
+def test_home_shows_terminal_status_and_keeps_it_visible_during_visits(tmp_path, monkeypatch):
+    from neko_api.model import need
+    from neko_api.store import Store
+    from neko_visit import desktop
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    with Store().edit() as cat:
+        cat.name = "橘子"
+        cat.belly = 1.5 * need(cat.w)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        window.show()
+        window.render_future.result(timeout=120)
+        window._update_local()
+        assert window.windowTitle() == "TermiNeko"
+        assert window.feed_button.isVisible() and not window.service_input.isVisible()
+        assert "橘子" in window.nutrition_label.text() and "150%" in window.nutrition_label.text()
+        assert window.activity_label.text()
+        assert not window.home_sprite.pixmap().isNull()
+        window.tabs.setCurrentWidget(window.visit_page)
+        assert window.service_input.isVisible() and window.nutrition_label.isVisible()
+    finally:
+        window.close()
+        app.processEvents()

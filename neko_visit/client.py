@@ -64,6 +64,11 @@ class VisitConnection:
         await self._send_raw({"type": "confirm"})
 
     async def send(self, message: dict) -> None:
+        if (
+            self._channel is not None and self._channel.readyState == "open"
+            and message.get("type") in ("cat", "preview") and self._channel.bufferedAmount > 64 * 1024
+        ):
+            return
         packet = self.secure.seal(message)
         if self._channel is not None and self._channel.readyState == "open":
             try:

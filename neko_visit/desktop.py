@@ -17,8 +17,8 @@ from pathlib import Path
 
 import mss
 from PIL import Image
-from PySide6.QtCore import QLockFile, QObject, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
+from PySide6.QtCore import QLockFile, QObject, QRect, QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -37,17 +38,22 @@ from PySide6.QtWidgets import (
 from neko_api import core
 from neko_api.store import default_path
 from neko_terminal.animation import act, read_pane, state
+from neko_terminal.care import StatusLine
 
-from .cat_image import cat_sprite, desktop_frame_x
+from .cat_image import FoodBowl, cat_sprite, desktop_frame_x
 from .client import VisitConnection
 from .crypto import Invitation, parse_invitation
 from .desktop_platform import capture_bounds, desktop_error, discover_wallpaper, register_windows_protocol
 from .ipc import InviteReceiver, send_to_running
 from .preview import CatPositions, PreviewReceipt, VisitPreview
 
+APP_ICON = Path(__file__).with_name("cat.ico")
 WORLD_WIDTH = 160
 SPRITE_WIDTH = 96
 SPRITE_HEIGHT = 64
+MOVEMENT_SPEED = 0.875
+DESKTOP_FPS = 30
+PREVIEW_FPS = 15
 
 
 def _pixmap(image: Image.Image) -> QPixmap:
@@ -157,24 +163,51 @@ class CatOverlay(QWidget):
         self.local_x = 0.5
         self.visitor: QPixmap | None = None
         self.visitor_x = 0.5
+        self.local_bowl: FoodBowl | None = None
+        self.visitor_bowl: FoodBowl | None = None
         self.local_away = False
         self.sharing = False
+
+    def _sprite_rect(self, pixmap: QPixmap, x: float) -> QRect:
+        return QRect(
+            round(x * self.width()) - pixmap.width() // 2,
+            self.height() - pixmap.height(),
+            pixmap.width(),
+            pixmap.height(),
+        )
+
+    def _bowl_rect(self, bowl: FoodBowl) -> QRect:
+        width, height = bowl.image().size
+        return QRect(bowl.left(self.width()), self.height() - height, width, height)
+
+    def update_sprite(self, pixmap: QPixmap, x: float, bowl: FoodBowl | None = None, *, visitor: bool = False) -> None:
+        previous, previous_x = (self.visitor, self.visitor_x) if visitor else (self.local, self.local_x)
+        old_bowl = self.visitor_bowl if visitor else self.local_bowl
+        if visitor:
+            self.visitor_bowl = bowl
+            self.visitor, self.visitor_x = pixmap, x
+        else:
+            self.local_bowl = bowl
+            self.local, self.local_x = pixmap, x
+            if self.local_away:
+                return
+        for prop in (old_bowl, bowl):
+            if prop is not None:
+                self.update(self._bowl_rect(prop))
+        if previous is not None:
+            self.update(self._sprite_rect(previous, previous_x))
+        self.update(self._sprite_rect(pixmap, x))
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         if self.local is not None and not self.local_away:
-            painter.drawPixmap(
-                round(self.local_x * self.width()) - self.local.width() // 2,
-                self.height() - self.local.height(),
-                self.local,
-            )
+            painter.drawPixmap(self._sprite_rect(self.local, self.local_x), self.local)
         if self.visitor is not None:
-            painter.drawPixmap(
-                round(self.visitor_x * self.width()) - self.visitor.width() // 2,
-                self.height() - self.visitor.height(),
-                self.visitor,
-            )
+            painter.drawPixmap(self._sprite_rect(self.visitor, self.visitor_x), self.visitor)
+        for bowl in (None if self.local_away else self.local_bowl, self.visitor_bowl):
+            if bowl is not None:
+                painter.drawPixmap(self._bowl_rect(bowl), _pixmap(bowl.image()))
         if self.sharing:
             painter.fillRect(8, 8, 272, 34, QColor(155, 24, 24, 230))
             painter.setPen(QColor("white"))
@@ -188,7 +221,7 @@ class LoadingWindow(QWidget):
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
-        self.setWindowTitle("TemiNeko")
+        self.setWindowTitle("TermiNeko")
         self.setFixedSize(320, 120)
         self.setStyleSheet(
             "QWidget { background: #1e1b27; color: #ffebcc; }"
@@ -197,7 +230,7 @@ class LoadingWindow(QWidget):
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 24)
-        title = QLabel("TemiNeko 正在載入…")
+        title = QLabel("TermiNeko 正在載入…")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
         progress = QProgressBar()
@@ -232,6 +265,7 @@ class VisitWindow(QMainWindow):
         self.preview = VisitPreview()
         self.preview_receipt = PreviewReceipt()
         self.share_revision = 0
+        self.cat_pending: Future | None = None
         self.preview_pending: Future | None = None
         self.wallpaper: Image.Image | None = None
         self.wallpaper_override: Path | None = None
@@ -239,23 +273,57 @@ class VisitWindow(QMainWindow):
         self.visitor_image: Image.Image | None = None
         self.positions = CatPositions()
         self.pool = ThreadPoolExecutor(max_workers=1)
+        self.nutrition = StatusLine()
+        self.next_nutrition_check = 0.0
         self.first_render_ready = False
         self.render_future: Future | None = self.pool.submit(self._render_local)
         self._build_ui()
         self.render_timer = QTimer(self)
         self.render_timer.timeout.connect(self._update_local)
-        self.render_timer.start(220)
+        self.render_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.render_timer.start(round(1000 / DESKTOP_FPS))
         self.preview_timer = QTimer(self)
         self.preview_timer.timeout.connect(self._send_preview)
-        self.preview_timer.start(350)
+        self.preview_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self.preview_timer.start(round(1000 / PREVIEW_FPS))
         self.expiry_timer = QTimer(self)
         self.expiry_timer.timeout.connect(self._check_invite_expiry)
         self.expiry_timer.start(1000)
 
     def _build_ui(self) -> None:
-        self.setWindowTitle("TemiNeko 遠端拜訪")
+        self.setWindowTitle("TermiNeko")
         root = QWidget()
-        layout = QVBoxLayout(root)
+        outer = QVBoxLayout(root)
+        self.tabs = QTabWidget()
+        outer.addWidget(self.tabs, 1)
+        home = QWidget()
+        self.tabs.addTab(home, "我的貓")
+        home_layout = QVBoxLayout(home)
+        self.cat_stage = QWidget()
+        self.cat_stage.setObjectName("catStage")
+        self.cat_stage.setStyleSheet("#catStage { background: #1e1b27; border-bottom: 3px solid #805d48; }")
+        home_layout.addWidget(self.cat_stage, 1)
+        self.home_sprite = QLabel(self.cat_stage)
+        self.home_sprite.setFixedSize(SPRITE_WIDTH * 2, SPRITE_HEIGHT * 2)
+        self.home_sprite.setScaledContents(True)
+        self.home_bowl = QLabel(self.cat_stage)
+        self.home_bowl.setScaledContents(True)
+        self.home_bowl.hide()
+        controls = QHBoxLayout()
+        self.feed_button = QPushButton("餵我的貓")
+        self.feed_button.clicked.connect(lambda: self._care("feed", "eat"))
+        controls.addWidget(self.feed_button)
+        self.pet_button = QPushButton("摸我的貓")
+        self.pet_button.clicked.connect(lambda: self._care("pet", "pet"))
+        controls.addWidget(self.pet_button)
+        self.rebirth_button = QPushButton("讓貓咪重生")
+        self.rebirth_button.clicked.connect(lambda: self._care("rebirth", "jump"))
+        controls.addWidget(self.rebirth_button)
+        home_layout.addLayout(controls)
+
+        self.visit_page = QWidget()
+        self.tabs.addTab(self.visit_page, "拜訪")
+        layout = QVBoxLayout(self.visit_page)
         form = QFormLayout()
         self.service_input = QLineEdit(
             str(self.settings.value("service_url", os.environ.get("NEKO_VISIT_SERVICE", "ws://127.0.0.1:8765/visit")))
@@ -291,22 +359,11 @@ class VisitWindow(QMainWindow):
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setFixedSize(400, 240)
         self.preview_label.setStyleSheet("background: #242424; color: #eeeeee")
-        layout.addWidget(self.preview_label)
+        layout.addWidget(self.preview_label, 1, Qt.AlignmentFlag.AlignCenter)
 
-        controls = QHBoxLayout()
-        self.feed_button = QPushButton("餵我的貓")
-        self.feed_button.clicked.connect(lambda: self._care("feed", "eat"))
-        controls.addWidget(self.feed_button)
-        self.pet_button = QPushButton("摸我的貓")
-        self.pet_button.clicked.connect(lambda: self._care("pet", "pet"))
-        controls.addWidget(self.pet_button)
-        self.rebirth_button = QPushButton("讓貓咪重生")
-        self.rebirth_button.clicked.connect(lambda: self._care("rebirth", "jump"))
-        controls.addWidget(self.rebirth_button)
         self.wallpaper_button = QPushButton("選擇桌布")
         self.wallpaper_button.clicked.connect(self._choose_wallpaper)
-        controls.addWidget(self.wallpaper_button)
-        layout.addLayout(controls)
+        layout.addWidget(self.wallpaper_button)
 
         self.share_button = QPushButton("開放應用程式畫面")
         self.share_button.clicked.connect(self._toggle_sharing)
@@ -317,9 +374,19 @@ class VisitWindow(QMainWindow):
         self.end_button.setEnabled(False)
         layout.addWidget(self.end_button)
         self.status_label = QLabel("我的貓在桌面上。")
-        layout.addWidget(self.status_label)
+        self.status_label.setWordWrap(True)
+        outer.addWidget(self.status_label)
+        footer = QHBoxLayout()
+        self.nutrition_label = QLabel()
+        self.activity_label = QLabel()
+        for label in (self.nutrition_label, self.activity_label):
+            label.setTextFormat(Qt.TextFormat.PlainText)
+        footer.addWidget(self.nutrition_label)
+        footer.addStretch()
+        footer.addWidget(self.activity_label)
+        outer.addLayout(footer)
         self.setCentralWidget(root)
-        self.setFixedSize(440, 515)
+        self.resize(540, 560)
 
     def _wallpaper_path(self) -> Path | None:
         if self.wallpaper_override is not None and self.wallpaper_override.is_file():
@@ -390,6 +457,7 @@ class VisitWindow(QMainWindow):
         self.activateWindow()
         if not invitation_text:
             return
+        self.tabs.setCurrentWidget(self.visit_page)
         if self.role is not None:
             self.status_label.setText("目前正在拜訪，請先結束這一場。")
             return
@@ -400,31 +468,65 @@ class VisitWindow(QMainWindow):
         result = core.run({"op": operation})
         if result["ok"]:
             name = result["cat"]["name"]
-            act(animation, 160, 1, name, default_path().with_name("pane.json"), idle_salt=self.idle_salt)
+            act(
+                animation, WORLD_WIDTH, 1, name, default_path().with_name("pane.json"),
+                idle_salt=self.idle_salt, movement_speed=MOVEMENT_SPEED,
+            )
             self.status_label.setText(result.get("message") or f"{name} 很高興。")
         else:
             self.status_label.setText(result["error"])
 
-    def _render_local(self) -> tuple[Image.Image, float]:
-        pane = default_path().with_name("pane.json")
-        frame = state(read_pane(pane, WORLD_WIDTH), time.time(), WORLD_WIDTH, idle_salt=self.idle_salt)
-        return cat_sprite(frame), desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
+    def _render_local(self) -> tuple[Image.Image, float, str, str, FoodBowl | None]:
+        pane = read_pane(default_path().with_name("pane.json"), WORLD_WIDTH)
+        frame = state(pane, time.time(), WORLD_WIDTH, idle_salt=self.idle_salt, movement_speed=MOVEMENT_SPEED)
+        bowl = None
+        if frame.bowl is not None:
+            # Use the eating pose as the anchor on every surface, regardless of screen width.
+            meal = state(pane, pane.start + pane.script.marks["eat0"], WORLD_WIDTH)
+            anchor = desktop_frame_x(meal.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
+            bowl = FoodBowl(anchor, (frame.bowl[0] - meal.x) * 2, frame.bowl[1])
+        if time.monotonic() >= self.next_nutrition_check:
+            self.nutrition.get()
+            self.next_nutrition_check = time.monotonic() + 1
+        x = desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
+        return cat_sprite(frame), x, frame.caption, self.nutrition.text, bowl
 
     def _update_local(self) -> None:
         if self.render_future is None or not self.render_future.done():
             return
         try:
-            self.local_image, self.positions.local = self.render_future.result()
+            self.local_image, self.positions.local, caption, nutrition, bowl = self.render_future.result()
         except Exception as exc:
             self.status_label.setText(f"貓咪畫面暫時無法更新：{exc}")
         else:
-            self.overlay.local = _pixmap(self.local_image)
-            self.overlay.local_x = self.positions.local
-            self.overlay.update()
-            if self.ready and self.role == "owner" and self.network is not None:
-                self.network.send(
-                    {"type": "cat", "image": _encode_image(self.local_image, "PNG"), "x": self.positions.local}
+            sprite = _pixmap(self.local_image)
+            self.overlay.update_sprite(sprite, self.positions.local, bowl)
+            if self.tabs.currentWidget() is not self.visit_page:
+                self.home_sprite.setPixmap(sprite)
+                self.home_sprite.move(
+                    round(self.positions.local * (self.cat_stage.width() - self.home_sprite.width())),
+                    self.cat_stage.height() - self.home_sprite.height() - 3,
                 )
+                self.home_bowl.setVisible(bowl is not None)
+                if bowl is not None:
+                    image = bowl.image()
+                    self.home_bowl.setPixmap(_pixmap(image))
+                    self.home_bowl.setGeometry(
+                        bowl.left(self.cat_stage.width(), self.home_sprite.width(), 2),
+                        self.cat_stage.height() - image.height * 2 - 3, image.width * 2, image.height * 2,
+                    )
+            if self.nutrition_label.text() != nutrition:
+                self.nutrition_label.setText(nutrition)
+            if self.activity_label.text() != caption:
+                self.activity_label.setText(caption)
+            if (
+                self.ready and self.role == "owner" and self.network is not None
+                and (self.cat_pending is None or self.cat_pending.done())
+            ):
+                message = {"type": "cat", "image": _encode_image(self.local_image, "PNG"), "x": self.positions.local}
+                if bowl is not None:
+                    message["bowl"] = [bowl.x, bowl.offset, bowl.level]
+                self.cat_pending = self.network.send(message)
         self.first_render_ready = True
         self.render_future = self.pool.submit(self._render_local)
 
@@ -456,6 +558,10 @@ class VisitWindow(QMainWindow):
                     screen_height - SPRITE_HEIGHT,
                 )
             )
+        for bowl in (self.overlay.local_bowl, self.overlay.visitor_bowl):
+            if bowl is not None:
+                image = bowl.image()
+                sprites.append((image, bowl.left(screen_width), screen_height - image.height))
         try:
             frame = self.preview.frame(
                 self.wallpaper,
@@ -559,9 +665,13 @@ class VisitWindow(QMainWindow):
                 if not math.isfinite(position):
                     raise ValueError("貓咪位置不正確")
                 self.positions.visitor = max(0.0, min(1.0, position))
-                self.overlay.visitor = _pixmap(image)
-                self.overlay.visitor_x = self.positions.visitor
-                self.overlay.update()
+                bowl = None
+                if message.get("bowl") is not None:
+                    x, offset, level = map(float, message["bowl"])
+                    if not (0 <= x <= 1 and -320 <= offset <= 320 and 0 <= level <= 1):
+                        raise ValueError("飯碗位置不正確")
+                    bowl = FoodBowl(x, offset, level)
+                self.overlay.update_sprite(_pixmap(image), self.positions.visitor, bowl, visitor=True)
             elif message.get("type") == "share_state" and self.role == "owner":
                 revision = int(message["revision"])
                 sharing = message["sharing"]
@@ -581,6 +691,9 @@ class VisitWindow(QMainWindow):
 
     def _reset_visit(self) -> None:
         self.preview.end_visit()
+        if self.cat_pending is not None:
+            self.cat_pending.cancel()
+            self.cat_pending = None
         if self.preview_pending is not None:
             self.preview_pending.cancel()
             self.preview_pending = None
@@ -590,6 +703,7 @@ class VisitWindow(QMainWindow):
         self.overlay.local_away = False
         self.overlay.local_x = self.positions.local
         self.overlay.visitor = None
+        self.overlay.visitor_bowl = None
         self.overlay.update()
         self.visitor_image = None
         self.invitation = None
@@ -625,6 +739,8 @@ class VisitWindow(QMainWindow):
 
 def main() -> None:
     if sys.argv[1:] == ["--check-install"]:
+        if QImage(str(APP_ICON)).isNull():
+            raise RuntimeError("無法載入桌面圖示")
         print("TemiNeko Visit desktop dependencies are available.")
         return
     error = desktop_error()
@@ -636,6 +752,7 @@ def main() -> None:
         raise SystemExit(2)
     incoming = sys.argv[1] if len(sys.argv) == 2 else ""
     app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(str(APP_ICON)))
     server_name = "temineko-visit-" + hashlib.sha256(str(default_path()).encode("utf-8")).hexdigest()[:16]
     if send_to_running(server_name, incoming):
         return
