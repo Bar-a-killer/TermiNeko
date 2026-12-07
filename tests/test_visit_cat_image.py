@@ -1,0 +1,29 @@
+from neko_terminal.animation import act, read_pane, state
+from neko_visit.cat_image import cat_sprite, desktop_frame_x
+
+
+def test_existing_cat_animation_can_be_drawn_as_transparent_desktop_sprite():
+    frame = state(None, 1000, 48)
+    image = cat_sprite(frame)
+    assert image.mode == "RGBA"
+    assert image.size == (96, 64)
+    assert image.getbbox() is not None
+    assert image.getpixel((0, 0))[3] == 0
+
+
+def test_separate_desktop_cats_do_not_share_idle_motion_or_position():
+    start = 1_800_000_000
+    first = [state(None, start + elapsed, 160, idle_salt=1) for elapsed in range(120)]
+    second = [state(None, start + elapsed, 160, idle_salt=2) for elapsed in range(120)]
+    assert any((a.node, a.anim, a.x) != (b.node, b.anim, b.x) for a, b in zip(first, second, strict=True))
+    assert desktop_frame_x(80, 1, 160) != desktop_frame_x(80, 2, 160)
+
+
+def test_desktop_action_starts_from_its_own_idle_position(tmp_path, monkeypatch):
+    timestamp = 1_800_000_283
+    before = state(None, timestamp, 160, idle_salt=1).x
+    assert before != state(None, timestamp, 160).x
+    monkeypatch.setenv("NEKO_NOW", str(timestamp))
+    pane = tmp_path / "pane.json"
+    act("pet", 160, 1, "測試", pane, idle_salt=1)
+    assert state(read_pane(pane, 160), timestamp, 160, idle_salt=1).x == before
