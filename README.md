@@ -39,6 +39,8 @@ make install    # 裝到 ~/.local/bin，之後在哪裡都能直接打 neko shel
 
 當 `port/python-terminal` 的 Windows 相關變更通過建置與執行檔啟動檢查後，GitHub Actions 會自動建立含有執行檔的 Release。在該分支手動執行 Windows 工作流程也會發行。
 
+在 litai3 的 fork 中，推送到 `feat/windows-fps-release` 會自動建置。通過檢查後，可從[固定測試版連結](https://github.com/litai3/TermiNeko/releases/download/windows-preview/TermiNeko.exe) 下載最新的 `TermiNeko.exe`。
+
 主人在桌面程式填入連線服務的 `wss://網域/visit` 位址並產生邀請；朋友貼上邀請連結，雙方確認後開始拜訪。接待者預設使用目前的 Windows 桌布，接受前會看到桌布將對對方顯示的提醒；無法讀取系統桌布時需自行選擇圖片。應用程式畫面只會在接待者明確開啟分享時傳送，分享期間可隨時停止。Windows 版目前以主要螢幕為拜訪畫面。
 
 按「讓貓咪重生」可恢復初始年齡、體重、飽足度和心情，並保留名字和照顧紀錄。

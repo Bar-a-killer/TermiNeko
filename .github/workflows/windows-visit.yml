@@ -1,9 +1,10 @@
 name: Windows desktop visit
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
-    branches: [port/python-terminal, integration/windows-loading, feat/windows-fps-release]
+    branches: [port/python-terminal, integration/windows-loading]
     paths:
       - .github/workflows/windows-visit.yml
       - neko_api/**
@@ -86,4 +87,38 @@ jobs:
           else
             gh release create "$tag" TermiNeko.exe --target "$GITHUB_SHA" \
               --title "Windows 桌面版 #${GITHUB_RUN_NUMBER}" --notes "由 port/python-terminal 的 ${GITHUB_SHA} 建置。"
+          fi
+
+  publish-preview:
+    needs: test-and-package
+    if: >-
+      github.repository == 'litai3/TermiNeko' && github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/feat/windows-fps-release'
+    runs-on: ubuntu-latest
+    concurrency: windows-preview-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: TermiNeko-Windows
+      - name: Update Windows prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=windows-preview
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on the test branch; skipping this build."
+            exit 0
+          fi
+          notes="由 ${GITHUB_REF_NAME} 的 ${GITHUB_SHA} 建置。"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" TermiNeko.exe --clobber
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit "$tag" --prerelease --latest=false --notes "$notes"
+          else
+            gh release create "$tag" TermiNeko.exe --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Windows 桌面測試版" --notes "$notes"
           fi

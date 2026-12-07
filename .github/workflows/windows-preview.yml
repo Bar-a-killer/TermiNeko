@@ -1,0 +1,12 @@
+name: Windows preview
+
+on:
+  push:
+    branches: [feat/windows-fps-release]
+
+jobs:
+  windows:
+    if: github.repository == 'litai3/TermiNeko'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-visit.yml
