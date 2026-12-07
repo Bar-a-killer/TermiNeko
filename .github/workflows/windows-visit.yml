@@ -3,7 +3,7 @@ name: Windows desktop visit
 on:
   workflow_dispatch:
   push:
-    branches: [port/python-terminal, integration/windows-loading]
+    branches: [port/python-terminal, integration/windows-loading, feat/windows-fps-release]
     paths:
       - .github/workflows/windows-visit.yml
       - neko_api/**
@@ -52,7 +52,7 @@ jobs:
         shell: pwsh
         run: |
           $env:TEMINEKO_STARTUP_ERROR_LOG = Join-Path $env:RUNNER_TEMP 'temineko-startup-error.log'
-          $app = Start-Process -FilePath (Resolve-Path './dist/TemiNeko-Visit.exe').Path -ArgumentList '--check-install' -Wait -PassThru
+          $app = Start-Process -FilePath (Resolve-Path './dist/TermiNeko.exe').Path -ArgumentList '--check-install' -Wait -PassThru
           if ($null -eq $app.ExitCode -or $app.ExitCode -ne 0) {
             if (Test-Path $env:TEMINEKO_STARTUP_ERROR_LOG) {
               Get-Content $env:TEMINEKO_STARTUP_ERROR_LOG
@@ -61,8 +61,8 @@ jobs:
           }
       - uses: actions/upload-artifact@v7
         with:
-          name: TemiNeko-Visit-Windows
-          path: dist/TemiNeko-Visit.exe
+          name: TermiNeko-Windows
+          path: dist/TermiNeko.exe
           if-no-files-found: error
 
   publish:
@@ -74,7 +74,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: TemiNeko-Visit-Windows
+          name: TermiNeko-Windows
       - name: Publish Windows executable
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,8 +82,8 @@ jobs:
         run: |
           tag="windows-build-${GITHUB_RUN_NUMBER}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" TemiNeko-Visit.exe --clobber
+            gh release upload "$tag" TermiNeko.exe --clobber
           else
-            gh release create "$tag" TemiNeko-Visit.exe --target "$GITHUB_SHA" \
+            gh release create "$tag" TermiNeko.exe --target "$GITHUB_SHA" \
               --title "Windows 桌面版 #${GITHUB_RUN_NUMBER}" --notes "由 port/python-terminal 的 ${GITHUB_SHA} 建置。"
           fi

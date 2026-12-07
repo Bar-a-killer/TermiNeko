@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +38,7 @@ from PySide6.QtWidgets import (
 from neko_api import core
 from neko_api.store import default_path
 from neko_terminal.animation import act, read_pane, state
+from neko_terminal.care import StatusLine
 
 from .cat_image import cat_sprite, desktop_frame_x
 from .client import VisitConnection
@@ -203,7 +205,7 @@ class LoadingWindow(QWidget):
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
-        self.setWindowTitle("TemiNeko")
+        self.setWindowTitle("TermiNeko")
         self.setFixedSize(320, 120)
         self.setStyleSheet(
             "QWidget { background: #1e1b27; color: #ffebcc; }"
@@ -212,7 +214,7 @@ class LoadingWindow(QWidget):
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 24)
-        title = QLabel("TemiNeko 正在載入…")
+        title = QLabel("TermiNeko 正在載入…")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
         progress = QProgressBar()
@@ -255,6 +257,8 @@ class VisitWindow(QMainWindow):
         self.visitor_image: Image.Image | None = None
         self.positions = CatPositions()
         self.pool = ThreadPoolExecutor(max_workers=1)
+        self.nutrition = StatusLine()
+        self.next_nutrition_check = 0.0
         self.first_render_ready = False
         self.render_future: Future | None = self.pool.submit(self._render_local)
         self._build_ui()
@@ -271,9 +275,36 @@ class VisitWindow(QMainWindow):
         self.expiry_timer.start(1000)
 
     def _build_ui(self) -> None:
-        self.setWindowTitle("TemiNeko 遠端拜訪")
+        self.setWindowTitle("TermiNeko")
         root = QWidget()
-        layout = QVBoxLayout(root)
+        outer = QVBoxLayout(root)
+        self.tabs = QTabWidget()
+        outer.addWidget(self.tabs, 1)
+        home = QWidget()
+        self.tabs.addTab(home, "我的貓")
+        home_layout = QVBoxLayout(home)
+        self.cat_stage = QWidget()
+        self.cat_stage.setObjectName("catStage")
+        self.cat_stage.setStyleSheet("#catStage { background: #1e1b27; border-bottom: 3px solid #805d48; }")
+        home_layout.addWidget(self.cat_stage, 1)
+        self.home_sprite = QLabel(self.cat_stage)
+        self.home_sprite.setFixedSize(SPRITE_WIDTH * 2, SPRITE_HEIGHT * 2)
+        self.home_sprite.setScaledContents(True)
+        controls = QHBoxLayout()
+        self.feed_button = QPushButton("餵我的貓")
+        self.feed_button.clicked.connect(lambda: self._care("feed", "eat"))
+        controls.addWidget(self.feed_button)
+        self.pet_button = QPushButton("摸我的貓")
+        self.pet_button.clicked.connect(lambda: self._care("pet", "pet"))
+        controls.addWidget(self.pet_button)
+        self.rebirth_button = QPushButton("讓貓咪重生")
+        self.rebirth_button.clicked.connect(lambda: self._care("rebirth", "jump"))
+        controls.addWidget(self.rebirth_button)
+        home_layout.addLayout(controls)
+
+        self.visit_page = QWidget()
+        self.tabs.addTab(self.visit_page, "拜訪")
+        layout = QVBoxLayout(self.visit_page)
         form = QFormLayout()
         self.service_input = QLineEdit(
             str(self.settings.value("service_url", os.environ.get("NEKO_VISIT_SERVICE", "ws://127.0.0.1:8765/visit")))
@@ -309,22 +340,11 @@ class VisitWindow(QMainWindow):
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setFixedSize(400, 240)
         self.preview_label.setStyleSheet("background: #242424; color: #eeeeee")
-        layout.addWidget(self.preview_label)
+        layout.addWidget(self.preview_label, 1, Qt.AlignmentFlag.AlignCenter)
 
-        controls = QHBoxLayout()
-        self.feed_button = QPushButton("餵我的貓")
-        self.feed_button.clicked.connect(lambda: self._care("feed", "eat"))
-        controls.addWidget(self.feed_button)
-        self.pet_button = QPushButton("摸我的貓")
-        self.pet_button.clicked.connect(lambda: self._care("pet", "pet"))
-        controls.addWidget(self.pet_button)
-        self.rebirth_button = QPushButton("讓貓咪重生")
-        self.rebirth_button.clicked.connect(lambda: self._care("rebirth", "jump"))
-        controls.addWidget(self.rebirth_button)
         self.wallpaper_button = QPushButton("選擇桌布")
         self.wallpaper_button.clicked.connect(self._choose_wallpaper)
-        controls.addWidget(self.wallpaper_button)
-        layout.addLayout(controls)
+        layout.addWidget(self.wallpaper_button)
 
         self.share_button = QPushButton("開放應用程式畫面")
         self.share_button.clicked.connect(self._toggle_sharing)
@@ -335,9 +355,19 @@ class VisitWindow(QMainWindow):
         self.end_button.setEnabled(False)
         layout.addWidget(self.end_button)
         self.status_label = QLabel("我的貓在桌面上。")
-        layout.addWidget(self.status_label)
+        self.status_label.setWordWrap(True)
+        outer.addWidget(self.status_label)
+        footer = QHBoxLayout()
+        self.nutrition_label = QLabel()
+        self.activity_label = QLabel()
+        for label in (self.nutrition_label, self.activity_label):
+            label.setTextFormat(Qt.TextFormat.PlainText)
+        footer.addWidget(self.nutrition_label)
+        footer.addStretch()
+        footer.addWidget(self.activity_label)
+        outer.addLayout(footer)
         self.setCentralWidget(root)
-        self.setFixedSize(440, 515)
+        self.resize(540, 560)
 
     def _wallpaper_path(self) -> Path | None:
         if self.wallpaper_override is not None and self.wallpaper_override.is_file():
@@ -408,6 +438,7 @@ class VisitWindow(QMainWindow):
         self.activateWindow()
         if not invitation_text:
             return
+        self.tabs.setCurrentWidget(self.visit_page)
         if self.role is not None:
             self.status_label.setText("目前正在拜訪，請先結束這一場。")
             return
@@ -423,20 +454,35 @@ class VisitWindow(QMainWindow):
         else:
             self.status_label.setText(result["error"])
 
-    def _render_local(self) -> tuple[Image.Image, float]:
+    def _render_local(self) -> tuple[Image.Image, float, str, str]:
         pane = default_path().with_name("pane.json")
         frame = state(read_pane(pane, WORLD_WIDTH), time.time(), WORLD_WIDTH, idle_salt=self.idle_salt)
-        return cat_sprite(frame), desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
+        if time.monotonic() >= self.next_nutrition_check:
+            self.nutrition.get()
+            self.next_nutrition_check = time.monotonic() + 1
+        x = desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
+        return cat_sprite(frame), x, frame.caption, self.nutrition.text
 
     def _update_local(self) -> None:
         if self.render_future is None or not self.render_future.done():
             return
         try:
-            self.local_image, self.positions.local = self.render_future.result()
+            self.local_image, self.positions.local, caption, nutrition = self.render_future.result()
         except Exception as exc:
             self.status_label.setText(f"貓咪畫面暫時無法更新：{exc}")
         else:
-            self.overlay.update_sprite(_pixmap(self.local_image), self.positions.local)
+            sprite = _pixmap(self.local_image)
+            self.overlay.update_sprite(sprite, self.positions.local)
+            if self.tabs.currentWidget() is not self.visit_page:
+                self.home_sprite.setPixmap(sprite)
+                self.home_sprite.move(
+                    round(self.positions.local * (self.cat_stage.width() - self.home_sprite.width())),
+                    self.cat_stage.height() - self.home_sprite.height() - 3,
+                )
+            if self.nutrition_label.text() != nutrition:
+                self.nutrition_label.setText(nutrition)
+            if self.activity_label.text() != caption:
+                self.activity_label.setText(caption)
             if (
                 self.ready and self.role == "owner" and self.network is not None
                 and (self.cat_pending is None or self.cat_pending.done())

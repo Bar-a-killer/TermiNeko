@@ -14,7 +14,7 @@ try {
         --noconfirm --clean --onefile --windowed `
         --icon neko_visit/cat.ico --add-data "neko_visit/cat.ico:neko_visit" `
         --splash packaging/splash.png `
-        --name TemiNeko-Visit `
+        --name TermiNeko `
         --collect-all aiortc `
         --collect-all av `
         --collect-all llvmlite `
@@ -24,8 +24,33 @@ try {
         packaging/windows_entry.py
     if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed." }
 
-    $output = Join-Path $repoRoot 'dist/TemiNeko-Visit.exe'
+    $output = Join-Path $repoRoot 'dist/TermiNeko.exe'
     if (-not (Test-Path $output)) { throw "Build finished without creating $output" }
+    # Read the first icon through the Windows shell before the executable has ever run.
+    Add-Type -AssemblyName System.Drawing
+    $actual = [System.Drawing.Icon]::ExtractAssociatedIcon($output)
+    $iconPath = Join-Path $repoRoot 'neko_visit/cat.ico'
+    $expected = [System.Drawing.Icon]::new($iconPath, $actual.Size)
+    $actualBitmap = $actual.ToBitmap()
+    $expectedBitmap = $expected.ToBitmap()
+    try {
+        for ($y = 0; $y -lt $actual.Height; $y++) {
+            for ($x = 0; $x -lt $actual.Width; $x++) {
+                $pixel = $actualBitmap.GetPixel($x, $y)
+                $reference = $expectedBitmap.GetPixel($x, $y)
+                # Compositors can round the RGB values of partially transparent edges differently.
+                if (($reference.A -eq 255 -and $pixel.ToArgb() -ne $reference.ToArgb()) -or
+                    ($reference.A -eq 0 -and $pixel.A -ne 0)) {
+                    throw "Windows did not extract the orange cat icon from $output"
+                }
+            }
+        }
+    } finally {
+        $actualBitmap.Dispose()
+        $expectedBitmap.Dispose()
+        $actual.Dispose()
+        $expected.Dispose()
+    }
     Write-Host "Built $output"
 } finally {
     Pop-Location

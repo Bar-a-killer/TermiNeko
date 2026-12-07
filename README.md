@@ -29,9 +29,11 @@ make install    # 裝到 ~/.local/bin，之後在哪裡都能直接打 neko shel
 
 ---
 
-## Windows 桌面拜訪
+## Windows 桌面版
 
-在 Windows 上安裝桌面依賴後執行 `neko-visit`，或從 [GitHub Releases](https://github.com/Bar-a-killer/TermiNeko/releases) 下載 `TemiNeko-Visit.exe`。也可以在原始碼目錄執行 `./packaging/build_windows.ps1` 建置執行檔。第一次開啟時會替目前使用者註冊 `temineko://` 邀請連結。
+在 Windows 上安裝桌面依賴後執行 `neko-visit`，或從 [GitHub Releases](https://github.com/Bar-a-killer/TermiNeko/releases) 下載 `TermiNeko.exe`。也可以在原始碼目錄執行 `./packaging/build_windows.ps1` 建置執行檔。第一次開啟時會替目前使用者註冊 `temineko://` 邀請連結。
+
+開啟後會先看到「我的貓」，可餵食、摸摸或讓貓咪重生。視窗左下角顯示名字、體重與飽食度，右下角顯示目前動作。「拜訪」分頁提供邀請與接待功能。
 
 桌面動畫目標為 30 FPS，拜訪預覽目標為 15 FPS。
 
