@@ -40,7 +40,7 @@ from neko_api.store import default_path
 from neko_terminal.animation import act, read_pane, state
 from neko_terminal.care import StatusLine
 
-from .cat_image import cat_sprite, desktop_frame_x
+from .cat_image import FoodBowl, cat_sprite, desktop_frame_x
 from .client import VisitConnection
 from .crypto import Invitation, parse_invitation
 from .desktop_platform import capture_bounds, desktop_error, discover_wallpaper, register_windows_protocol
@@ -51,6 +51,7 @@ APP_ICON = Path(__file__).with_name("cat.ico")
 WORLD_WIDTH = 160
 SPRITE_WIDTH = 96
 SPRITE_HEIGHT = 64
+MOVEMENT_SPEED = 0.875
 DESKTOP_FPS = 30
 PREVIEW_FPS = 15
 
@@ -162,6 +163,8 @@ class CatOverlay(QWidget):
         self.local_x = 0.5
         self.visitor: QPixmap | None = None
         self.visitor_x = 0.5
+        self.local_bowl: FoodBowl | None = None
+        self.visitor_bowl: FoodBowl | None = None
         self.local_away = False
         self.sharing = False
 
@@ -173,14 +176,24 @@ class CatOverlay(QWidget):
             pixmap.height(),
         )
 
-    def update_sprite(self, pixmap: QPixmap, x: float, *, visitor: bool = False) -> None:
+    def _bowl_rect(self, bowl: FoodBowl) -> QRect:
+        width, height = bowl.image().size
+        return QRect(bowl.left(self.width()), self.height() - height, width, height)
+
+    def update_sprite(self, pixmap: QPixmap, x: float, bowl: FoodBowl | None = None, *, visitor: bool = False) -> None:
         previous, previous_x = (self.visitor, self.visitor_x) if visitor else (self.local, self.local_x)
+        old_bowl = self.visitor_bowl if visitor else self.local_bowl
         if visitor:
+            self.visitor_bowl = bowl
             self.visitor, self.visitor_x = pixmap, x
         else:
+            self.local_bowl = bowl
             self.local, self.local_x = pixmap, x
             if self.local_away:
                 return
+        for prop in (old_bowl, bowl):
+            if prop is not None:
+                self.update(self._bowl_rect(prop))
         if previous is not None:
             self.update(self._sprite_rect(previous, previous_x))
         self.update(self._sprite_rect(pixmap, x))
@@ -192,6 +205,9 @@ class CatOverlay(QWidget):
             painter.drawPixmap(self._sprite_rect(self.local, self.local_x), self.local)
         if self.visitor is not None:
             painter.drawPixmap(self._sprite_rect(self.visitor, self.visitor_x), self.visitor)
+        for bowl in (None if self.local_away else self.local_bowl, self.visitor_bowl):
+            if bowl is not None:
+                painter.drawPixmap(self._bowl_rect(bowl), _pixmap(bowl.image()))
         if self.sharing:
             painter.fillRect(8, 8, 272, 34, QColor(155, 24, 24, 230))
             painter.setPen(QColor("white"))
@@ -290,6 +306,9 @@ class VisitWindow(QMainWindow):
         self.home_sprite = QLabel(self.cat_stage)
         self.home_sprite.setFixedSize(SPRITE_WIDTH * 2, SPRITE_HEIGHT * 2)
         self.home_sprite.setScaledContents(True)
+        self.home_bowl = QLabel(self.cat_stage)
+        self.home_bowl.setScaledContents(True)
+        self.home_bowl.hide()
         controls = QHBoxLayout()
         self.feed_button = QPushButton("餵我的貓")
         self.feed_button.clicked.connect(lambda: self._care("feed", "eat"))
@@ -449,36 +468,53 @@ class VisitWindow(QMainWindow):
         result = core.run({"op": operation})
         if result["ok"]:
             name = result["cat"]["name"]
-            act(animation, 160, 1, name, default_path().with_name("pane.json"), idle_salt=self.idle_salt)
+            act(
+                animation, WORLD_WIDTH, 1, name, default_path().with_name("pane.json"),
+                idle_salt=self.idle_salt, movement_speed=MOVEMENT_SPEED,
+            )
             self.status_label.setText(result.get("message") or f"{name} 很高興。")
         else:
             self.status_label.setText(result["error"])
 
-    def _render_local(self) -> tuple[Image.Image, float, str, str]:
-        pane = default_path().with_name("pane.json")
-        frame = state(read_pane(pane, WORLD_WIDTH), time.time(), WORLD_WIDTH, idle_salt=self.idle_salt)
+    def _render_local(self) -> tuple[Image.Image, float, str, str, FoodBowl | None]:
+        pane = read_pane(default_path().with_name("pane.json"), WORLD_WIDTH)
+        frame = state(pane, time.time(), WORLD_WIDTH, idle_salt=self.idle_salt, movement_speed=MOVEMENT_SPEED)
+        bowl = None
+        if frame.bowl is not None:
+            # Use the eating pose as the anchor on every surface, regardless of screen width.
+            meal = state(pane, pane.start + pane.script.marks["eat0"], WORLD_WIDTH)
+            anchor = desktop_frame_x(meal.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
+            bowl = FoodBowl(anchor, (frame.bowl[0] - meal.x) * 2, frame.bowl[1])
         if time.monotonic() >= self.next_nutrition_check:
             self.nutrition.get()
             self.next_nutrition_check = time.monotonic() + 1
         x = desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
-        return cat_sprite(frame), x, frame.caption, self.nutrition.text
+        return cat_sprite(frame), x, frame.caption, self.nutrition.text, bowl
 
     def _update_local(self) -> None:
         if self.render_future is None or not self.render_future.done():
             return
         try:
-            self.local_image, self.positions.local, caption, nutrition = self.render_future.result()
+            self.local_image, self.positions.local, caption, nutrition, bowl = self.render_future.result()
         except Exception as exc:
             self.status_label.setText(f"貓咪畫面暫時無法更新：{exc}")
         else:
             sprite = _pixmap(self.local_image)
-            self.overlay.update_sprite(sprite, self.positions.local)
+            self.overlay.update_sprite(sprite, self.positions.local, bowl)
             if self.tabs.currentWidget() is not self.visit_page:
                 self.home_sprite.setPixmap(sprite)
                 self.home_sprite.move(
                     round(self.positions.local * (self.cat_stage.width() - self.home_sprite.width())),
                     self.cat_stage.height() - self.home_sprite.height() - 3,
                 )
+                self.home_bowl.setVisible(bowl is not None)
+                if bowl is not None:
+                    image = bowl.image()
+                    self.home_bowl.setPixmap(_pixmap(image))
+                    self.home_bowl.setGeometry(
+                        bowl.left(self.cat_stage.width(), self.home_sprite.width(), 2),
+                        self.cat_stage.height() - image.height * 2 - 3, image.width * 2, image.height * 2,
+                    )
             if self.nutrition_label.text() != nutrition:
                 self.nutrition_label.setText(nutrition)
             if self.activity_label.text() != caption:
@@ -487,9 +523,10 @@ class VisitWindow(QMainWindow):
                 self.ready and self.role == "owner" and self.network is not None
                 and (self.cat_pending is None or self.cat_pending.done())
             ):
-                self.cat_pending = self.network.send(
-                    {"type": "cat", "image": _encode_image(self.local_image, "PNG"), "x": self.positions.local}
-                )
+                message = {"type": "cat", "image": _encode_image(self.local_image, "PNG"), "x": self.positions.local}
+                if bowl is not None:
+                    message["bowl"] = [bowl.x, bowl.offset, bowl.level]
+                self.cat_pending = self.network.send(message)
         self.first_render_ready = True
         self.render_future = self.pool.submit(self._render_local)
 
@@ -521,6 +558,10 @@ class VisitWindow(QMainWindow):
                     screen_height - SPRITE_HEIGHT,
                 )
             )
+        for bowl in (self.overlay.local_bowl, self.overlay.visitor_bowl):
+            if bowl is not None:
+                image = bowl.image()
+                sprites.append((image, bowl.left(screen_width), screen_height - image.height))
         try:
             frame = self.preview.frame(
                 self.wallpaper,
@@ -624,7 +665,13 @@ class VisitWindow(QMainWindow):
                 if not math.isfinite(position):
                     raise ValueError("貓咪位置不正確")
                 self.positions.visitor = max(0.0, min(1.0, position))
-                self.overlay.update_sprite(_pixmap(image), self.positions.visitor, visitor=True)
+                bowl = None
+                if message.get("bowl") is not None:
+                    x, offset, level = map(float, message["bowl"])
+                    if not (0 <= x <= 1 and -320 <= offset <= 320 and 0 <= level <= 1):
+                        raise ValueError("飯碗位置不正確")
+                    bowl = FoodBowl(x, offset, level)
+                self.overlay.update_sprite(_pixmap(image), self.positions.visitor, bowl, visitor=True)
             elif message.get("type") == "share_state" and self.role == "owner":
                 revision = int(message["revision"])
                 sharing = message["sharing"]
@@ -656,6 +703,7 @@ class VisitWindow(QMainWindow):
         self.overlay.local_away = False
         self.overlay.local_x = self.positions.local
         self.overlay.visitor = None
+        self.overlay.visitor_bowl = None
         self.overlay.update()
         self.visitor_image = None
         self.invitation = None

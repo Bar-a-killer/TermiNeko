@@ -34,3 +34,30 @@ def test_desktop_horizontal_stride_is_shorter_in_both_directions():
     assert home == 85
     for delta in (-8, 8):
         assert desktop_frame_x(80 + delta, 45, 160) - home == delta * 0.875
+
+
+def test_desktop_walk_and_run_take_longer_to_cover_the_same_route():
+    from neko_terminal.animation import Script, movement_timeline
+
+    script = Script(160)
+    script.walk(100)
+    script.walk(60, run=True)
+    timed = movement_timeline(script, 0.875)
+    for before, after in zip(script.segments, timed.segments, strict=True):
+        if before.anim not in ("Walk", "Run"):
+            assert before.duration == after.duration
+            continue
+        assert (before.x0, before.x1) == (after.x0, after.x1)
+        assert abs(before.duration / after.duration - 0.875) < 1e-9
+
+
+def test_blue_desktop_bowl_empties_without_moving():
+    from neko_visit.cat_image import FoodBowl
+
+    full = FoodBowl(0.6, 22, 1)
+    empty = FoodBowl(0.6, 22, 0)
+    assert full.left(1920) == empty.left(1920)
+    for bowl in (full, empty):
+        assert bowl.image().getpixel((8, 5)) == (91, 141, 217, 255)
+    assert full.image().getpixel((8, 0)) == (154, 98, 50, 255)
+    assert empty.image().getpixel((8, 0))[3] == 0

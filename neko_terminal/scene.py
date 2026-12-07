@@ -56,18 +56,22 @@ def art(layer, k, x, top, rows):
                 layer[max(0, y0) : max(0, min(h, y1)), max(0, x0) : max(0, min(w, x1))] = ord(char)
 
 
+def bowl_layer(cat, k, x, level):
+    layer = np.full_like(cat, 32)
+    if level > 0.66:
+        art(layer, k, x + 2, 4, ["ffff"])
+    if level > 0.02:
+        art(layer, k, x + 1, 3, ["ffffff" if level > 0.33 else ".ff.f."])
+    layer = np.where(cat != 32, cat, layer)
+    art(layer, k, x, 3, ["B......B", "BbbbbbbB", ".BbbbbB.", "..kkkk.."])
+    return layer
+
+
 def scene(frame, w, h, k, t):
     cat, hx, hy = pixels(frame, w, h, k)
     if frame.bowl:
         bx, level = frame.bowl
-        x = floor(bx + 0.5) - 4
-        layer = np.full_like(cat, 32)
-        if level > 0.66:
-            art(layer, k, x + 2, 4, ["ffff"])
-        if level > 0.02:
-            art(layer, k, x + 1, 3, ["ffffff" if level > 0.33 else ".ff.f."])
-        layer = np.where(cat != 32, cat, layer)
-        art(layer, k, x, 3, ["B......B", "BbbbbbbB", ".BbbbbB.", "..kkkk.."])
+        layer = bowl_layer(cat, k, floor(bx + 0.5) - 4, level)
     else:
         layer = cat
     if frame.ball:

@@ -6,6 +6,7 @@ import struct
 import tempfile
 import time
 from collections import deque
+from copy import copy
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import copysign, cos, floor, isfinite, pi, sin
@@ -187,6 +188,25 @@ class Script:
         distance = u * steps if seg.anim == "Turn" else u * pi * abs(seg.arc) if seg.arc else abs(x - seg.x0)
         core = mix(base, special(base, seg.anim, t, distance), envelope)
         return Frame(common(core, t), core, seg.node, x, facing, seg.anim, seg.caption, seg.lift * sin(pi * u), twist)
+
+
+@lru_cache(maxsize=32)
+def movement_timeline(script, speed):
+    """Stretch locomotion segments while keeping care actions and their markers in sync."""
+    if speed == 1:
+        return script
+    timed = copy(script)
+    timed.segments = []
+    timed.t = 0.0
+    starts = {}
+    for seg in script.segments:
+        starts[seg.start] = timed.t
+        duration = seg.duration / speed if seg.anim in ("Walk", "Run") else seg.duration
+        timed.segments.append(replace(seg, start=timed.t, duration=duration))
+        timed.t += duration
+    starts[script.t] = timed.t
+    timed.marks = {key: starts[value] for key, value in script.marks.items()}
+    return timed
 
 
 @lru_cache(maxsize=32)
@@ -442,10 +462,10 @@ def read_pane(path, width):
         return None
 
 
-def state(pane, t, width, *, idle_salt=0):
+def state(pane, t, width, *, idle_salt=0, movement_speed=1.0):
     anchor = 0.0
     if pane and t >= pane.start:
-        sc = pane.script
+        sc = movement_timeline(pane.script, movement_speed)
         elapsed = t - pane.start
         if elapsed < sc.t:
             st = sc.evaluate(elapsed, t)
@@ -470,8 +490,9 @@ def state(pane, t, width, *, idle_salt=0):
                 st.ball = clamp(fit(x), 4, width - 4), 8 * (1 - u) ** 1.5 * abs(cos(u * 2.5 * pi))
             return st
         anchor = pane.start + sc.t
-    start = anchor + max(0, floor((t - anchor) / 20)) * 20
-    return idle(width, start, idle_salt).evaluate(t - start, t)
+    period = 20 / movement_speed
+    start = anchor + max(0, floor((t - anchor) / period)) * period
+    return movement_timeline(idle(width, start, idle_salt), movement_speed).evaluate(t - start, t)
 
 
 MESSAGES = {
@@ -488,13 +509,13 @@ MESSAGES = {
 }
 
 
-def act(what, cols, scale, name, path, *, idle_salt=0):
+def act(what, cols, scale, name, path, *, idle_salt=0, movement_speed=1.0):
     if what not in MESSAGES:
         return "可以用：eat（吃飯）、pet（摸摸）、play（丟球）、call（叫牠）、jump（跳）、nap（哄睡）"
     cols = clamp(cols, 40, 400)
     width = world_width(cols, fit_scale(cols, scale))
     t = now()
-    frame = state(read_pane(path, width), t, width, idle_salt=idle_salt)
+    frame = state(read_pane(path, width), t, width, idle_salt=idle_salt, movement_speed=movement_speed)
     data = {"act": what, "t": t, "w": width, "from": frame.origin()}
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = None

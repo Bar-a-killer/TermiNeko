@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 from PIL import Image
 
 from neko_terminal.animation import Frame
-from neko_terminal.scene import COLORS, NONE, pixels
+from neko_terminal.scene import COLORS, NONE, bowl_layer, pixels
 
 
 def desktop_frame_x(frame_x: float, idle_salt: int, world_width: int) -> float:
@@ -22,6 +23,10 @@ def desktop_frame_x(frame_x: float, idle_salt: int, world_width: int) -> float:
 def cat_sprite(frame: Frame, width: int = 96, height: int = 64, scale: float = 2.0) -> Image.Image:
     local_frame = replace(frame, x=width / scale / 2)
     chars = pixels(local_frame, width, height, scale)[0]
+    return _rgba(chars)
+
+
+def _rgba(chars):
     colors = COLORS[chars]
     rgba = np.empty((*chars.shape, 4), dtype=np.uint8)
     rgba[:, :, 0] = (colors >> 16) & 255
@@ -29,3 +34,24 @@ def cat_sprite(frame: Frame, width: int = 96, height: int = 64, scale: float = 2
     rgba[:, :, 2] = colors & 255
     rgba[:, :, 3] = np.where(colors == NONE, 0, 255)
     return Image.fromarray(rgba, "RGBA")
+
+
+@dataclass(frozen=True)
+class FoodBowl:
+    # Eating position in normalized coordinates, plus the offset to the cat's mouth in sprite pixels.
+    x: float
+    offset: float
+    level: float
+
+    def left(self, area_width, sprite_width=0, scale=1):
+        center = self.x * (area_width - sprite_width) + sprite_width / 2
+        return round(center + (self.offset - 8) * scale)
+
+    def image(self):
+        level = 1.0 if self.level > 0.66 else 0.5 if self.level > 0.33 else 0.1 if self.level > 0.02 else 0
+        return _bowl_image(level)
+
+
+@lru_cache(maxsize=4)
+def _bowl_image(level):
+    return _rgba(bowl_layer(np.full((10, 16), 32, dtype=np.uint8), 2, 0, level))
