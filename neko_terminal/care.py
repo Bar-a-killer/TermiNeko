@@ -50,6 +50,12 @@ def feed(food, path):
     return result["message"]
 
 
+def rebirth(path):
+    result = request("rebirth")
+    act("jump", 60, 1, result["cat"]["name"], path)
+    return result["message"]
+
+
 class StatusLine:
     def __init__(self):
         self.text = ""
