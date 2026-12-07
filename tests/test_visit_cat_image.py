@@ -27,3 +27,10 @@ def test_desktop_action_starts_from_its_own_idle_position(tmp_path, monkeypatch)
     pane = tmp_path / "pane.json"
     act("pet", 160, 1, "測試", pane, idle_salt=1)
     assert state(read_pane(pane, 160), timestamp, 160, idle_salt=1).x == before
+
+
+def test_desktop_horizontal_stride_is_shorter_in_both_directions():
+    home = desktop_frame_x(80, 45, 160)
+    assert home == 85
+    for delta in (-8, 8):
+        assert desktop_frame_x(80 + delta, 45, 160) - home == delta * 0.875

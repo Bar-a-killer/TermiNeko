@@ -18,7 +18,7 @@ from pathlib import Path
 import mss
 from PIL import Image
 from PySide6.QtCore import QLockFile, QObject, QRect, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -45,6 +45,7 @@ from .desktop_platform import capture_bounds, desktop_error, discover_wallpaper,
 from .ipc import InviteReceiver, send_to_running
 from .preview import CatPositions, PreviewReceipt, VisitPreview
 
+APP_ICON = Path(__file__).with_name("cat.ico")
 WORLD_WIDTH = 160
 SPRITE_WIDTH = 96
 SPRITE_HEIGHT = 64
@@ -644,6 +645,8 @@ class VisitWindow(QMainWindow):
 
 def main() -> None:
     if sys.argv[1:] == ["--check-install"]:
+        if QImage(str(APP_ICON)).isNull():
+            raise RuntimeError("無法載入桌面圖示")
         print("TemiNeko Visit desktop dependencies are available.")
         return
     error = desktop_error()
@@ -655,6 +658,7 @@ def main() -> None:
         raise SystemExit(2)
     incoming = sys.argv[1] if len(sys.argv) == 2 else ""
     app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(str(APP_ICON)))
     server_name = "temineko-visit-" + hashlib.sha256(str(default_path()).encode("utf-8")).hexdigest()[:16]
     if send_to_running(server_name, incoming):
         return

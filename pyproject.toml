@@ -33,6 +33,9 @@ neko-visit-service = "neko_visit.service:main"
 [tool.setuptools]
 packages = ["neko_api", "neko_terminal", "neko_visit"]
 
+[tool.setuptools.package-data]
+neko_visit = ["cat.ico"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # starlette 的 TestClient 提醒 httpx 要換套件：是第三方的事，不影響測試

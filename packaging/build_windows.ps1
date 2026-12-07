@@ -12,6 +12,7 @@ try {
 
     python -m PyInstaller `
         --noconfirm --clean --onefile --windowed `
+        --icon neko_visit/cat.ico --add-data "neko_visit/cat.ico:neko_visit" `
         --splash packaging/splash.png `
         --name TemiNeko-Visit `
         --collect-all aiortc `
