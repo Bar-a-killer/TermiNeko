@@ -107,6 +107,7 @@ def test_host_sees_wallpaper_warning_before_confirming(monkeypatch):
     window = SimpleNamespace(
         role="host",
         network=SimpleNamespace(confirm=lambda: approvals.append(True)),
+        _log=lambda message: None,
         _end_visit=lambda: declines.append(True),
     )
 
@@ -189,7 +190,60 @@ def test_home_shows_terminal_status_and_keeps_it_visible_during_visits(tmp_path,
         assert window.activity_label.text()
         assert not window.home_sprite.pixmap().isNull()
         window.tabs.setCurrentWidget(window.visit_page)
-        assert window.service_input.isVisible() and window.nutrition_label.isVisible()
+        assert window.join_button.isVisible() and window.nutrition_label.isVisible()
+        assert not window.service_input.isVisible()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_developer_mode_settings_and_private_log(tmp_path, monkeypatch):
+    from neko_visit import desktop
+    from neko_visit.crypto import Invitation
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    settings = desktop.QSettings(str(tmp_path / "visit.ini"), desktop.QSettings.Format.IniFormat)
+    settings.setValue("service_url", "wss://visit.example.org/visit")
+    monkeypatch.setattr(desktop, "QSettings", lambda *_: settings)
+    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self: None)
+    starts = []
+    monkeypatch.setattr(desktop.NetworkRunner, "start", lambda self, *args: starts.append(args))
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        window.show()
+        window.tabs.setCurrentWidget(window.visit_page)
+        assert window.invite_button.isVisible() and not window.service_input.isVisible()
+        window.invite_button.click()
+        assert starts[-1][0] == "wss://visit.example.org/visit"
+        window._on_event({"type": "created"})
+        assert window.copy_button.isEnabled() and window.diagnostic_log.toPlainText() == ""
+        window._end_visit()
+        window.developer_mode.trigger()
+        assert window.stun_input.isVisible() and window.diagnostic_log.isVisible()
+        window.stun_input.setText("stun:test.example.org:3478")
+        window.stun_input.editingFinished.emit()
+        window._on_event({"type": "transport", "mode": "relay"})
+        assert "中繼" in window.diagnostic_log.toPlainText()
+        assert "中繼" not in window.status_label.text()
+        secret = Invitation.create().code()
+        window._on_event({"type": "error", "message": f"handshake failed {secret}"})
+        assert "handshake failed" in window.diagnostic_log.toPlainText()
+        assert secret not in window.diagnostic_log.toPlainText()
+        assert "handshake" not in window.status_label.text()
+    finally:
+        window.close()
+        app.processEvents()
+
+    window = desktop.VisitWindow()
+    try:
+        assert window.developer_mode.isChecked() and window.diagnostic_log.toPlainText() == ""
+        assert window.stun_input.text() == "stun:test.example.org:3478"
+        window.developer_mode.trigger()
+        window.tabs.setCurrentWidget(window.visit_page)
+        assert not window.stun_input.isVisible()
+        window.invite_button.click()
+        assert starts[-1][-1] == "stun:test.example.org:3478"
     finally:
         window.close()
         app.processEvents()

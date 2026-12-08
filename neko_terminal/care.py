@@ -59,6 +59,7 @@ def rebirth(path):
 class StatusLine:
     def __init__(self):
         self.text = ""
+        self.error = ""
         self.checked = -float("inf")
         self.saved = None
 
@@ -75,9 +76,10 @@ class StatusLine:
             try:
                 line = request("line")["message"]
                 self.text = line
+                self.error = ""
                 self.saved = path.stat().st_mtime_ns if path.exists() else None
             except (ValueError, OSError) as exc:
-                self.text = str(exc)
+                self.error = self.text = str(exc)
                 self.saved = stamp
             self.checked = time.monotonic()
         return self.text
