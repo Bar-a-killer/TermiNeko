@@ -48,7 +48,7 @@ jobs:
       - name: Build executable
         shell: pwsh
         env:
-          NEKO_VISIT_SERVICE: ${{ vars.NEKO_VISIT_SERVICE }}
+          NEKO_VISIT_SERVICE: ${{ vars.NEKO_VISIT_SERVICE || 'wss://visit.barbler.pw/visit' }}
         run: |
           Set-Location $env:RUNNER_TEMP
           & (Join-Path $env:GITHUB_WORKSPACE 'packaging/build_windows.ps1')

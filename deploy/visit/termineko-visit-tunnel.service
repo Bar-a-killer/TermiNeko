@@ -1,0 +1,10 @@
+[Unit]
+Description=Publish the TermiNeko visit service through Cloudflare Tunnel
+
+[Service]
+ExecStart=%h/.local/bin/cloudflared tunnel --config %h/.config/termineko-visit/tunnel.yml run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

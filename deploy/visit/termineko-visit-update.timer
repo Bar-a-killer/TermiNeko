@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for a tested TermiNeko visit service update
+
+[Timer]
+OnStartupSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
