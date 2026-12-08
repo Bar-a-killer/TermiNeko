@@ -25,7 +25,7 @@ sha256sum --strict --check visit-service.sha256
 podman load -i visit-service.tar.gz
 podman image exists "$candidate"
 podman tag "$candidate" "$live"
-if systemctl --user restart termineko-visit.service && curl -fsS --retry 12 --retry-delay 1 --retry-connrefused --max-time 2 http://127.0.0.1:8765/health; then
+if systemctl --user restart termineko-visit.service && curl -fsS --retry 12 --retry-delay 1 --retry-all-errors --max-time 2 http://127.0.0.1:8765/health; then
     echo "Installed $sha"
     exit 0
 fi

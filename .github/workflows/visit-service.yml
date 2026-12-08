@@ -27,7 +27,10 @@ jobs:
           image="localhost/termineko-visit:$GITHUB_SHA"
           docker build -t "$image" -f deploy/visit/Dockerfile .
           docker run -d --name visit-check -p 127.0.0.1:18765:8765 "$image"
-          curl --fail --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/health
+          if ! curl --fail --retry 12 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:18765/health; then
+            docker logs visit-check
+            exit 1
+          fi
           docker save "$image" | gzip -1 > visit-service.tar.gz
           sha256sum visit-service.tar.gz > visit-service.sha256
       - name: Publish tested image for the deployment host
