@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from collections.abc import Iterator
@@ -21,16 +22,34 @@ def default_path() -> Path:
     return Path.home() / "neko" / "state.json"
 
 
+class StateReadError(ValueError):
+    """現有存檔無法讀取。"""
+
+
 class Store:
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path) if path else default_path()
 
     def load(self, now: float | None = None) -> Cat:
+        cat, _ = self._load(now)
+        return cat
+
+    def _load(self, now: float | None) -> tuple[Cat, bool]:
+        """回傳貓，以及是否需要保存首次領養或舊存檔的時間基準。"""
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            d = {}
-        return Cat.from_dict(d, now)
+            w = d.get("w") if isinstance(d, dict) else None
+            if type(w) not in (int, float) or not math.isfinite(w) or w <= 0:
+                raise ValueError("缺少有效體重")
+            cat = Cat.from_dict(d, now)
+            needs_save = any(
+                not isinstance(d.get(key), (float, int)) or not math.isfinite(d[key]) for key in ("born", "t")
+            )
+            return cat, needs_save
+        except FileNotFoundError:
+            return Cat.new(now=now), True
+        except (OSError, ValueError, TypeError, OverflowError) as exc:
+            raise StateReadError(f"無法讀取貓咪存檔 {self.path}：{exc}") from exc
 
     def save(self, cat: Cat) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -40,14 +59,15 @@ class Store:
         cat.log = cat.log[-60:]
 
     @contextmanager
-    def edit(self, now: float | None = None) -> Iterator[Cat]:
-        """讀出貓、把時間算到現在、交給你改、存回去。同時間只有一個 request 能改。"""
-        n = time.time() if now is None else now
+    def edit(self, now: float | None = None, *, read_only: bool = False) -> Iterator[Cat]:
+        """讀出貓並算到現在。查詢只在首次領養或轉換舊存檔時寫回。"""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with exclusive_file_lock(self.path.with_suffix(".lock")):
-            cat = self.load(n)
+            n = time.time() if now is None else now
+            cat, needs_save = self._load(n)
             cat.tick(n)
             # 碗裡有剩（舊版存檔），牠在你不在的時候吃掉了
-            cat.finish_bowl(n)
+            meal = cat.finish_bowl(n)
             yield cat
-            self.save(cat)
+            if not read_only or needs_save or meal is not None:
+                self.save(cat)

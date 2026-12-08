@@ -11,7 +11,7 @@ import time
 from typing import Any
 
 from .model import FACTOR, FOODS, IDEAL, Cat, Mood, need
-from .store import Store
+from .store import StateReadError, Store
 
 BODY = ["", "過瘦", "過瘦", "偏瘦", "理想", "理想", "過重", "過重", "肥胖", "肥胖"]  # BCS 1–9 的說法
 
@@ -117,18 +117,23 @@ def run(req: dict, store: Store | None = None, now: float | None = None) -> dict
     op = req.get("op")
     try:
         if op == "log":
-            limit = int(_num(req, "limit", 20, hi=60))
-            with st.edit(now) as c:
+            try:
+                limit = int(str(req.get("limit", 20)))
+            except ValueError as exc:
+                raise OpError("limit 要是 1～60 的整數") from exc
+            if not 1 <= limit <= 60:
+                raise OpError("limit 要是 1～60 的整數")
+            with st.edit(now, read_only=True) as c:
                 return {
                     "ok": True,
                     "log": [{"time": a, "message": b} for a, b in c.log[-limit:]],
                     "cat": status(c, now),
                 }
         if op == "line":
-            with st.edit(now) as c:
+            with st.edit(now, read_only=True) as c:
                 return {"ok": True, "message": line(c), "cat": status(c, now)}
-        with st.edit(now) as c:
+        with st.edit(now, read_only=op == "status") as c:
             msg = apply(c, req, now)
             return {"ok": True, "message": msg, "cat": status(c, now)}
-    except OpError as e:
+    except (OpError, StateReadError) as e:
         return {"ok": False, "error": str(e)}

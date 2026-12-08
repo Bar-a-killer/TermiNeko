@@ -469,8 +469,13 @@ class VisitWindow(QMainWindow):
         if result["ok"]:
             name = result["cat"]["name"]
             act(
-                animation, WORLD_WIDTH, 1, name, default_path().with_name("pane.json"),
-                idle_salt=self.idle_salt, movement_speed=MOVEMENT_SPEED,
+                animation,
+                WORLD_WIDTH,
+                1,
+                name,
+                default_path().with_name("pane.json"),
+                idle_salt=self.idle_salt,
+                movement_speed=MOVEMENT_SPEED,
             )
             self.status_label.setText(result.get("message") or f"{name} 很高興。")
         else:
@@ -513,14 +518,18 @@ class VisitWindow(QMainWindow):
                     self.home_bowl.setPixmap(_pixmap(image))
                     self.home_bowl.setGeometry(
                         bowl.left(self.cat_stage.width(), self.home_sprite.width(), 2),
-                        self.cat_stage.height() - image.height * 2 - 3, image.width * 2, image.height * 2,
+                        self.cat_stage.height() - image.height * 2 - 3,
+                        image.width * 2,
+                        image.height * 2,
                     )
             if self.nutrition_label.text() != nutrition:
                 self.nutrition_label.setText(nutrition)
             if self.activity_label.text() != caption:
                 self.activity_label.setText(caption)
             if (
-                self.ready and self.role == "owner" and self.network is not None
+                self.ready
+                and self.role == "owner"
+                and self.network is not None
                 and (self.cat_pending is None or self.cat_pending.done())
             ):
                 message = {"type": "cat", "image": _encode_image(self.local_image, "PNG"), "x": self.positions.local}
@@ -652,6 +661,8 @@ class VisitWindow(QMainWindow):
             mode = "直接連線" if event.get("mode") == "direct" else "加密中繼"
             self.status_label.setText(f"貓咪正在拜訪：{mode}")
         elif kind == "error":
+            if not self.ready:
+                self._end_visit()
             self.status_label.setText(event.get("message", "連線錯誤"))
         elif kind == "ended":
             self._reset_visit()
@@ -690,6 +701,7 @@ class VisitWindow(QMainWindow):
             self.status_label.setText(f"無法顯示對方畫面：{exc}")
 
     def _reset_visit(self) -> None:
+        self.network = None
         self.preview.end_visit()
         if self.cat_pending is not None:
             self.cat_pending.cancel()
@@ -730,6 +742,9 @@ class VisitWindow(QMainWindow):
             self.status_label.setText("邀請已過期，請重新產生。")
 
     def closeEvent(self, event) -> None:
+        self.render_timer.stop()
+        self.preview_timer.stop()
+        self.expiry_timer.stop()
         if self.network is not None:
             self.network.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)

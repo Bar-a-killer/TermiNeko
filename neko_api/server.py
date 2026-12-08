@@ -12,11 +12,12 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import __version__, core
 from .model import FOODS, IDEAL, Cat, need, simulate
-from .store import Store
+from .store import StateReadError, Store
 
 # ───────── 回傳格式 ─────────
 
@@ -116,14 +117,18 @@ def create_app(store: Store | None = None) -> FastAPI:
         description="住在終端機裡的貓。和終端機版共用 state.json，時間是真的在走。",
     )
 
+    @app.exception_handler(StateReadError)
+    async def state_read_error(_request, exc: StateReadError):
+        return JSONResponse(status_code=500, content={"detail": str(exc)})
+
     @app.get("/cat", response_model=CatStatus, tags=["cat"], summary="貓現在的狀態")
     def get_cat():
-        with st.edit() as c:
+        with st.edit(read_only=True) as c:
             return status(c)
 
     @app.get("/cat/log", response_model=list[LogEntry], tags=["cat"], summary="最近的紀錄（新的在後）")
     def get_log(limit: int = Query(20, ge=1, le=60)):
-        with st.edit() as c:
+        with st.edit(read_only=True) as c:
             return [LogEntry(time=a, message=b) for a, b in c.log[-limit:]]
 
     @app.post("/cat/feed", response_model=ActionResult, tags=["actions"], summary="餵食")
