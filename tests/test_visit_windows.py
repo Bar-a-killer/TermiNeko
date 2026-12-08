@@ -145,6 +145,7 @@ def test_rejected_invitation_can_be_retried(monkeypatch):
     finally:
         window.close()
         app.processEvents()
+    assert not window.render_timer.isActive()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Qt desktop imports require Windows CI")

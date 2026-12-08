@@ -742,6 +742,9 @@ class VisitWindow(QMainWindow):
             self.status_label.setText("邀請已過期，請重新產生。")
 
     def closeEvent(self, event) -> None:
+        self.render_timer.stop()
+        self.preview_timer.stop()
+        self.expiry_timer.stop()
         if self.network is not None:
             self.network.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
