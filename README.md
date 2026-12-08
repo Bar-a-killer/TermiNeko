@@ -211,6 +211,17 @@ points = simulate(start_w=4.0, daily_kcal=260, days=180)
 
 ## 開發
 
+### 協作與發版
+
+1. 從最新的預設分支 `port/python-terminal` 開短期分支，例如 `feat/visit-invitation` 或 `fix/visit-retry`。每個 PR 聚焦一個可獨立驗收的改動，commit 標題沿用 `feat:`、`fix:`、`docs:` 等慣例。
+2. 將 PR 指向 `port/python-terminal`，說明使用者會看到什麼、如何重現或驗收，以及哪些環境已測過。提交前執行相關測試；完整本機檢查使用 `make check`。依 GitHub 分支保護規則完成審查與 CI，再透過 PR 合併。
+3. 桌面功能先驗收 PR 的候選執行檔。到該次 Windows Actions 下載 `TermiNeko-Windows` artifact，解壓並執行 `TermiNeko.exe`。涉及拜訪時，兩人在各自的 Windows 電腦用全新設定開啟一般模式，一人建立並傳送邀請，另一人點開，雙方確認後都能看見貓，再結束拜訪。將實測結果與候選 commit 記在 PR；仍待實測的項目也要寫明。預設分支上的 Windows 相關變更會觸發正式發行，因此這項驗收要在合併前完成。
+4. 正式版從已合併的 commit 發行。若用 `windows-desktop-*` 標籤發版，將標籤指向同一個已驗收、已合併的版本。發布後從 Release 下載執行檔並核對來源 commit；交付時附上下載連結，明確區分本機完成、候選版可測與正式版已發布。
+
+拜訪伺服器使用獨立的 `deploy/visit-service` 部署分支。服務變更先透過 PR 合併到預設分支，準備部署時再將部署分支推進至選定的已合併 commit。確認主機裝上該版本、公開健康檢查正常，並用兩個客戶端完成一次拜訪。詳見[拜訪服務部署說明](deploy/visit/README.md)。
+
+### 本機檢查
+
 ```bash
 make test       # Python 測試
 make fmt        # 整理格式（ruff）
