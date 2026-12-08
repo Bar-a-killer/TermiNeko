@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [port/python-terminal, integration/windows-loading]
+    tags: ['windows-desktop-*']
     paths:
       - .github/workflows/windows-visit.yml
       - neko_api/**
@@ -46,6 +47,8 @@ jobs:
           tests/test_api.py
       - name: Build executable
         shell: pwsh
+        env:
+          NEKO_VISIT_SERVICE: ${{ vars.NEKO_VISIT_SERVICE || 'wss://visit.barbler.pw/visit' }}
         run: |
           Set-Location $env:RUNNER_TEMP
           & (Join-Path $env:GITHUB_WORKSPACE 'packaging/build_windows.ps1')
@@ -68,7 +71,9 @@ jobs:
 
   publish:
     needs: test-and-package
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/port/python-terminal'
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/port/python-terminal' || startsWith(github.ref, 'refs/tags/windows-desktop-'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -82,11 +87,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="windows-build-${GITHUB_RUN_NUMBER}"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          fi
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" TermiNeko.exe --clobber
           else
             gh release create "$tag" TermiNeko.exe --target "$GITHUB_SHA" \
-              --title "Windows 桌面版 #${GITHUB_RUN_NUMBER}" --notes "由 port/python-terminal 的 ${GITHUB_SHA} 建置。"
+              --title "Windows 桌面版 #${GITHUB_RUN_NUMBER}" --notes "由 ${GITHUB_REF_NAME} 的 ${GITHUB_SHA} 建置。" --latest
           fi
 
   publish-preview:

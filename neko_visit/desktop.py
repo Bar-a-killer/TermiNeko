@@ -8,6 +8,7 @@ import hashlib
 import io
 import math
 import os
+import re
 import secrets
 import sys
 import threading
@@ -24,10 +25,12 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QTabWidget,
@@ -54,6 +57,15 @@ SPRITE_HEIGHT = 64
 MOVEMENT_SPEED = 0.875
 DESKTOP_FPS = 30
 PREVIEW_FPS = 15
+
+
+def _default_service() -> str:
+    if address := os.environ.get("NEKO_VISIT_SERVICE"):
+        return address
+    try:
+        return Path(__file__).with_name("visit-service.txt").read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return "ws://127.0.0.1:8765/visit"
 
 
 def _pixmap(image: Image.Image) -> QPixmap:
@@ -316,43 +328,27 @@ class VisitWindow(QMainWindow):
         self.pet_button = QPushButton("摸我的貓")
         self.pet_button.clicked.connect(lambda: self._care("pet", "pet"))
         controls.addWidget(self.pet_button)
-        self.rebirth_button = QPushButton("讓貓咪重生")
-        self.rebirth_button.clicked.connect(lambda: self._care("rebirth", "jump"))
-        controls.addWidget(self.rebirth_button)
+
         home_layout.addLayout(controls)
 
         self.visit_page = QWidget()
         self.tabs.addTab(self.visit_page, "拜訪")
         layout = QVBoxLayout(self.visit_page)
-        form = QFormLayout()
-        self.service_input = QLineEdit(
-            str(self.settings.value("service_url", os.environ.get("NEKO_VISIT_SERVICE", "ws://127.0.0.1:8765/visit")))
-        )
-        self.stun_input = QLineEdit(str(self.settings.value("stun_url", os.environ.get("NEKO_VISIT_STUN", ""))))
-        self.service_input.editingFinished.connect(
-            lambda: self.settings.setValue("service_url", self.service_input.text().strip())
-        )
-        self.stun_input.editingFinished.connect(
-            lambda: self.settings.setValue("stun_url", self.stun_input.text().strip())
-        )
-        form.addRow("連線服務", self.service_input)
-        form.addRow("STUN（可選）", self.stun_input)
-        layout.addLayout(form)
-
-        buttons = QHBoxLayout()
-        self.invite_button = QPushButton("邀請朋友接待")
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(12)
+        self.visit_prompt = QLabel("想讓你的貓去朋友家，還是接朋友的貓來玩？")
+        self.visit_prompt.setWordWrap(True)
+        layout.addWidget(self.visit_prompt)
+        self.invite_button = QPushButton("邀請朋友")
         self.invite_button.clicked.connect(self._start_owner)
-        buttons.addWidget(self.invite_button)
-        self.join_button = QPushButton("接受貓咪拜訪")
-        self.join_button.clicked.connect(self._start_host)
-        buttons.addWidget(self.join_button)
-        layout.addLayout(buttons)
-
-        self.code_input = QLineEdit()
-        self.code_input.setPlaceholderText("把邀請連結貼給朋友，或在此貼上收到的邀請")
-        layout.addWidget(self.code_input)
-        self.copy_button = QPushButton("複製邀請")
-        self.copy_button.clicked.connect(lambda: QApplication.clipboard().setText(self.code_input.text()))
+        layout.addWidget(self.invite_button)
+        self.join_button = QPushButton("接受朋友的邀請")
+        self.join_button.clicked.connect(self._ask_for_invitation)
+        layout.addWidget(self.join_button)
+        self.invite_link = ""
+        self.copy_button = QPushButton("再複製一次邀請")
+        self.copy_button.setEnabled(False)
+        self.copy_button.clicked.connect(self._copy_invitation)
         layout.addWidget(self.copy_button)
 
         self.preview_label = QLabel("拜訪開始後，這裡會顯示貓咪周圍")
@@ -367,13 +363,14 @@ class VisitWindow(QMainWindow):
 
         self.share_button = QPushButton("開放應用程式畫面")
         self.share_button.clicked.connect(self._toggle_sharing)
-        self.share_button.setEnabled(False)
         layout.addWidget(self.share_button)
         self.end_button = QPushButton("結束拜訪")
         self.end_button.clicked.connect(self._end_visit)
-        self.end_button.setEnabled(False)
         layout.addWidget(self.end_button)
+        layout.addStretch()
+        self._update_visit_controls()
         self.status_label = QLabel("我的貓在桌面上。")
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.status_label.setWordWrap(True)
         outer.addWidget(self.status_label)
         footer = QHBoxLayout()
@@ -385,8 +382,97 @@ class VisitWindow(QMainWindow):
         footer.addStretch()
         footer.addWidget(self.activity_label)
         outer.addLayout(footer)
+        self._build_developer_page()
         self.setCentralWidget(root)
         self.resize(540, 560)
+
+    def _build_developer_page(self) -> None:
+        page = QWidget()
+        index = self.tabs.addTab(page, "開發者")
+        layout = QVBoxLayout(page)
+        form = QFormLayout()
+        self.service_input = QLineEdit(str(self.settings.value("service_url", _default_service())))
+        self.stun_input = QLineEdit(str(self.settings.value("stun_url", os.environ.get("NEKO_VISIT_STUN", ""))))
+        self.service_input.editingFinished.connect(
+            lambda: self.settings.setValue("service_url", self.service_input.text().strip())
+        )
+        self.stun_input.editingFinished.connect(
+            lambda: self.settings.setValue("stun_url", self.stun_input.text().strip())
+        )
+        form.addRow("連線服務", self.service_input)
+        form.addRow("STUN（可選）", self.stun_input)
+        layout.addLayout(form)
+
+        label = QLabel("診斷紀錄")
+        self.diagnostic_log = QPlainTextEdit()
+        self.diagnostic_log.setReadOnly(True)
+        self.diagnostic_log.setMaximumBlockCount(200)
+        self.diagnostic_log.setPlaceholderText("開始拜訪後，連線事件會顯示在這裡。")
+        label.setBuddy(self.diagnostic_log)
+        layout.addWidget(label)
+        layout.addWidget(self.diagnostic_log, 1)
+
+        menu = self.menuBar().addMenu("設定")
+        menu.addAction("讓貓咪重生…", self._confirm_rebirth)
+        menu.addSeparator()
+        self.developer_mode = menu.addAction("開發者模式")
+        self.developer_mode.setCheckable(True)
+        enabled = str(self.settings.value("developer_mode", False)).lower() == "true"
+        self.developer_mode.setChecked(enabled)
+        self.tabs.setTabVisible(index, enabled)
+
+        def change_mode(checked: bool) -> None:
+            self.settings.setValue("developer_mode", checked)
+            self.tabs.setTabVisible(index, checked)
+            if checked:
+                self.tabs.setCurrentWidget(page)
+            else:
+                self.diagnostic_log.clear()
+
+        self.developer_mode.toggled.connect(change_mode)
+
+    def _log(self, message: str) -> None:
+        if self.developer_mode.isChecked():
+            # 邀請碼包含共用密碼。即使出現在錯誤訊息內，也不要顯示。
+            message = re.sub(r"[A-Za-z0-9_-]{64,}", "[已隱藏]", message)
+            self.diagnostic_log.appendPlainText(f"{time.strftime('%H:%M:%S')}  {message[:500]}")
+
+    def _show_error(self, message: str, detail: str) -> None:
+        self.status_label.setText(message)
+        self._log(f"{message}  {detail}".rstrip())
+
+    def _confirm_rebirth(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "讓貓咪重生",
+            "要讓貓咪重新長大嗎？名字和紀錄會保留，體重與年齡會重新開始。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._care("rebirth", "jump")
+
+    def _update_visit_controls(self) -> None:
+        idle = self.role is None
+        hosting = self.role == "host" and self.ready
+        self.visit_prompt.setVisible(idle)
+        self.invite_button.setVisible(idle)
+        self.join_button.setVisible(idle)
+        self.copy_button.setVisible(bool(self.invite_link) and self.copy_button.isEnabled() and not self.ready)
+        self.preview_label.setVisible(self.role == "owner" and self.ready)
+        self.wallpaper_button.setVisible(hosting)
+        self.share_button.setVisible(hosting)
+        self.end_button.setVisible(not idle)
+        self.end_button.setText("結束拜訪" if self.ready else "取消")
+
+    def _copy_invitation(self) -> None:
+        QApplication.clipboard().setText(self.invite_link)
+        self.status_label.setText("邀請已複製，請貼到聊天訊息傳給朋友。邀請在 10 分鐘內有效。")
+
+    def _ask_for_invitation(self) -> None:
+        text, accepted = QInputDialog.getText(self, "接受朋友的邀請", "貼上朋友傳給你的邀請連結")
+        if accepted and text.strip():
+            self._start_host(text)
 
     def _wallpaper_path(self) -> Path | None:
         if self.wallpaper_override is not None and self.wallpaper_override.is_file():
@@ -403,7 +489,7 @@ class VisitWindow(QMainWindow):
                     (self.screen_geometry.width(), self.screen_geometry.height()), Image.Resampling.LANCZOS
                 )
         except (OSError, ValueError) as exc:
-            self.status_label.setText(f"無法讀取桌布：{exc}")
+            self._show_error("無法讀取桌布，請選擇其他圖片。", str(exc))
             return self._choose_wallpaper()
         return True
 
@@ -414,7 +500,7 @@ class VisitWindow(QMainWindow):
         self.wallpaper_override = Path(chosen)
         return self._load_wallpaper()
 
-    def _start_connection(self, invitation: Invitation, role: str) -> None:
+    def _start_connection(self, invitation: Invitation, role: str, service_url: str) -> None:
         self.invitation = invitation
         self.invite_deadline = time.monotonic() + 600 if role == "owner" else None
         self.role = role
@@ -423,33 +509,36 @@ class VisitWindow(QMainWindow):
         runner = NetworkRunner(events)
         events.received.connect(lambda event: self._on_event(event) if self.network is runner else None)
         self.network = runner
-        self.network.start(self.service_input.text().strip(), invitation, role, self.stun_input.text().strip() or None)
-        self.invite_button.setEnabled(False)
-        self.join_button.setEnabled(False)
-        self.end_button.setEnabled(True)
+        self._log(f"開始連線（{role}）")
+        self.network.start(service_url, invitation, role, self.stun_input.text().strip() or None)
+        self._update_visit_controls()
         self.status_label.setText("正在連接拜訪服務...")
 
     def _start_owner(self) -> None:
         invitation = Invitation.create()
+        address = self.service_input.text().strip()
         try:
-            self.code_input.setText(invitation.link(self.service_input.text().strip()))
+            self.invite_link = invitation.link(address)
         except ValueError as exc:
-            self.status_label.setText(str(exc))
+            self._show_error("目前無法建立邀請。你仍然可以接受朋友的邀請。", str(exc))
             return
-        self._start_connection(invitation, "owner")
+        if not self.developer_mode.isChecked() and address.startswith("ws://"):
+            self._show_error("目前尚未開放建立邀請。你仍然可以接受朋友的邀請。", "尚未設定公開拜訪服務")
+            return
+        self._start_connection(invitation, "owner", address)
 
-    def _start_host(self) -> None:
+    def _start_host(self, text: str) -> None:
         try:
-            service_url, invitation = parse_invitation(self.code_input.text(), self.service_input.text().strip())
+            service_url, invitation = parse_invitation(text, self.service_input.text().strip())
         except ValueError as exc:
-            self.status_label.setText(str(exc))
+            self._show_error("無法讀取邀請，請重新貼上朋友傳來的完整連結。", str(exc))
             return
-        self.service_input.setText(service_url)
-        self.settings.setValue("service_url", service_url)
         if not self._load_wallpaper():
             self.status_label.setText("接待前請選擇桌布；不會以螢幕截圖取代桌布。")
             return
-        self._start_connection(invitation, "host")
+        self.service_input.setText(service_url)
+        self.settings.setValue("service_url", service_url)
+        self._start_connection(invitation, "host", service_url)
 
     def open_invitation(self, invitation_text: str) -> None:
         self.showNormal()
@@ -461,8 +550,7 @@ class VisitWindow(QMainWindow):
         if self.role is not None:
             self.status_label.setText("目前正在拜訪，請先結束這一場。")
             return
-        self.code_input.setText(invitation_text)
-        self._start_host()
+        self._start_host(invitation_text)
 
     def _care(self, operation: str, animation: str) -> None:
         result = core.run({"op": operation})
@@ -479,7 +567,7 @@ class VisitWindow(QMainWindow):
             )
             self.status_label.setText(result.get("message") or f"{name} 很高興。")
         else:
-            self.status_label.setText(result["error"])
+            self._show_error("無法更新貓咪狀態，請確認存檔後再試。", result["error"])
 
     def _render_local(self) -> tuple[Image.Image, float, str, str, FoodBowl | None]:
         pane = read_pane(default_path().with_name("pane.json"), WORLD_WIDTH)
@@ -502,11 +590,11 @@ class VisitWindow(QMainWindow):
         try:
             self.local_image, self.positions.local, caption, nutrition, bowl = self.render_future.result()
         except Exception as exc:
-            self.status_label.setText(f"貓咪畫面暫時無法更新：{exc}")
+            self._show_error("貓咪畫面暫時無法更新。", str(exc))
         else:
             sprite = _pixmap(self.local_image)
             self.overlay.update_sprite(sprite, self.positions.local, bowl)
-            if self.tabs.currentWidget() is not self.visit_page:
+            if self.tabs.currentIndex() == 0:
                 self.home_sprite.setPixmap(sprite)
                 self.home_sprite.move(
                     round(self.positions.local * (self.cat_stage.width() - self.home_sprite.width())),
@@ -522,6 +610,10 @@ class VisitWindow(QMainWindow):
                         image.width * 2,
                         image.height * 2,
                     )
+            if self.nutrition.error:
+                if self.nutrition_label.text() != "暫時無法讀取貓咪狀態":
+                    self._log(self.nutrition.error)
+                nutrition = "暫時無法讀取貓咪狀態"
             if self.nutrition_label.text() != nutrition:
                 self.nutrition_label.setText(nutrition)
             if self.activity_label.text() != caption:
@@ -594,7 +686,7 @@ class VisitWindow(QMainWindow):
             self.overlay.sharing = False
             self.overlay.update()
             self.share_button.setText("開放應用程式畫面")
-            self.status_label.setText(f"畫面分享已停止：{exc}")
+            self._show_error("畫面分享已停止。", str(exc))
 
     def _toggle_sharing(self) -> None:
         if not (self.ready and self.role == "host"):
@@ -626,8 +718,12 @@ class VisitWindow(QMainWindow):
 
     def _on_event(self, event: dict) -> None:
         kind = event.get("type")
+        if kind in ("created", "pending", "waiting", "join_request", "active", "ready"):
+            self._log(f"拜訪事件：{kind}")
         if kind == "created":
-            self.status_label.setText("邀請碼已建立，10 分鐘內有效。請交給朋友。")
+            self.copy_button.setEnabled(True)
+            self._update_visit_controls()
+            self._copy_invitation()
         elif kind == "join_request" and self.role == "owner":
             answer = QMessageBox.question(self, "確認拜訪", "有人輸入邀請碼。確認這是你邀請的朋友嗎？")
             if answer == QMessageBox.StandardButton.Yes and self.network:
@@ -650,21 +746,26 @@ class VisitWindow(QMainWindow):
             self.invite_deadline = None
             self.overlay.local_away = self.role == "owner"
             self.overlay.update()
-            self.status_label.setText("雙方已確認，正在建立加密連線...")
+            self.status_label.setText("雙方已確認，貓咪準備出發了。")
         elif kind == "ready":
             self.ready = True
-            self.share_button.setEnabled(self.role == "host")
+            self._update_visit_controls()
             self.status_label.setText("貓咪正在拜訪。")
         elif kind == "message":
             self._on_message(event.get("data", {}))
         elif kind == "transport":
             mode = "直接連線" if event.get("mode") == "direct" else "加密中繼"
-            self.status_label.setText(f"貓咪正在拜訪：{mode}")
+            self._log(f"傳輸方式：{mode} {event.get('reason', '')}".rstrip())
         elif kind == "error":
             if not self.ready:
                 self._end_visit()
-            self.status_label.setText(event.get("message", "連線錯誤"))
+            detail = str(event.get("message", ""))
+            if detail in ("邀請不存在", "邀請已過期", "邀請已使用", "邀請已存在"):
+                self._show_error(detail, "")
+            else:
+                self._show_error("無法連上拜訪服務，請稍後再試。", detail)
         elif kind == "ended":
+            self._log(f"拜訪結束：{event.get('reason', '')}")
             self._reset_visit()
 
     def _on_message(self, message: dict) -> None:
@@ -698,7 +799,7 @@ class VisitWindow(QMainWindow):
                 image = _decode_image(message["image"], 800, 480)
                 self.preview_label.setPixmap(_pixmap(image).scaled(400, 240, Qt.AspectRatioMode.KeepAspectRatio))
         except (KeyError, TypeError, ValueError, OSError) as exc:
-            self.status_label.setText(f"無法顯示對方畫面：{exc}")
+            self._show_error("暫時無法顯示對方的畫面。", str(exc))
 
     def _reset_visit(self) -> None:
         self.network = None
@@ -722,16 +823,16 @@ class VisitWindow(QMainWindow):
         self.invite_deadline = None
         self.role = None
         self.ready = False
-        self.share_button.setEnabled(False)
         self.share_button.setText("開放應用程式畫面")
-        self.end_button.setEnabled(False)
-        self.invite_button.setEnabled(True)
-        self.join_button.setEnabled(True)
+        self.invite_link = ""
+        self.copy_button.setEnabled(False)
+        self._update_visit_controls()
         self.preview_label.clear()
         self.preview_label.setText("拜訪開始後，這裡會顯示貓咪周圍")
         self.status_label.setText("拜訪已結束，貓咪回家了。")
 
     def _end_visit(self) -> None:
+        self._log("結束這次拜訪")
         if self.network is not None:
             self.network.stop()
         self._reset_visit()
@@ -797,7 +898,7 @@ def main() -> None:
         try:
             register_windows_protocol(Path(sys.argv[0]))
         except OSError as exc:
-            window.status_label.setText(f"無法註冊邀請連結，仍可貼上連結：{exc}")
+            window._show_error("請在拜訪分頁貼上邀請連結。", str(exc))
         startup_timer = QTimer(window)
 
         def finish_startup() -> None:
