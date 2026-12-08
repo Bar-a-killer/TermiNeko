@@ -115,7 +115,7 @@ def create_directory(now: Callable[[], float] = time.monotonic) -> FastAPI:
         if room.successor != candidate:
             raise HTTPException(403, "只有指定的備援房主能接任")
         if now() < room.expires:
-            raise HTTPException(409, "房主仍在任內")
+            raise HTTPException(409, "房主仍在任內", headers={"Retry-After": "3"})
         room.host = candidate
         room.term += 1
         room.successor = None
