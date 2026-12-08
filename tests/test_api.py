@@ -33,6 +33,15 @@ def test_reads_existing_rust_state(tmp_path):
     assert body["weight_kg"] == pytest.approx(4.2, abs=0.01)
 
 
+def test_broken_state_returns_error_and_preserves_file(client, tmp_path):
+    path = tmp_path / "state.json"
+    path.write_bytes(b'{"name":')
+    response = client.get("/cat")
+    assert response.status_code == 500
+    assert "無法讀取貓咪存檔" in response.json()["detail"]
+    assert path.read_bytes() == b'{"name":'
+
+
 def test_feed(client):
     r = client.post("/cat/feed", json={"food": "wet", "grams": 40})
     assert r.status_code == 200

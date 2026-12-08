@@ -76,7 +76,8 @@ class StatusLine:
                 line = request("line")["message"]
                 self.text = line
                 self.saved = path.stat().st_mtime_ns if path.exists() else None
-            except (ValueError, OSError):
+            except (ValueError, OSError) as exc:
+                self.text = str(exc)
                 self.saved = stamp
             self.checked = time.monotonic()
         return self.text

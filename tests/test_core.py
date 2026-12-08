@@ -114,6 +114,34 @@ def test_leftover_bowl_is_eaten_on_next_load(store):
     r = core.run({"op": "status"}, store, now=NOW + 60)
     assert r["cat"]["bowl_g"] == 0
     assert r["cat"]["last_log"].endswith("吃了 10 克（38 kcal）")
+    assert store.load().bowl_g == 0
+
+
+@pytest.mark.parametrize("raw", [b'{"name":', b"{}", b'{"w":-1}', b"\xff"])
+def test_queries_and_actions_preserve_broken_save(store, raw):
+    store.path.write_bytes(raw)
+    for op in ("line", "status", "feed"):
+        assert "無法讀取貓咪存檔" in core.run({"op": op}, store)["error"]
+        assert store.path.read_bytes() == raw
+
+
+def test_queries_advance_time_without_rewriting_state(store):
+    first = core.run({"op": "line"}, store, now=NOW)["cat"]
+    original = store.path.read_bytes()
+    stamp = store.path.stat().st_mtime_ns
+    for op in ("line", "status", "log"):
+        later = core.run({"op": op}, store, now=NOW + 3600)["cat"]
+        assert later["belly_kcal"] < first["belly_kcal"]
+        assert store.path.read_bytes() == original
+        assert store.path.stat().st_mtime_ns == stamp
+
+
+def test_log_limit_is_an_integer_between_one_and_sixty(store):
+    for invalid in ("0.5", 1.5, 0, 61, True):
+        assert "1～60 的整數" in core.run({"op": "log", "limit": invalid}, store)["error"]
+    core.run({"op": "feed"}, store)
+    assert len(core.run({"op": "log", "limit": "1"}, store)["log"]) == 1
+    assert len(core.run({"op": "log", "limit": 60}, store)["log"]) == 2
 
 
 def test_errors(store):
