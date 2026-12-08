@@ -10,8 +10,18 @@ try {
     python -m pip install -e '.[visit]' pyinstaller
     if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed." }
 
+    $serviceData = @()
+    if ($env:NEKO_VISIT_SERVICE) {
+        python -c "import os; from neko_visit.crypto import validate_service_url; assert validate_service_url(os.environ['NEKO_VISIT_SERVICE']).startswith('wss://')"
+        if ($LASTEXITCODE -ne 0) { throw "Invalid public visit service address." }
+        $serviceFile = Join-Path $repoRoot 'build/visit-service.txt'
+        New-Item -ItemType Directory -Force (Split-Path -Parent $serviceFile) | Out-Null
+        [IO.File]::WriteAllText($serviceFile, $env:NEKO_VISIT_SERVICE)
+        $serviceData = @('--add-data', ("${serviceFile}:neko_visit"))
+    }
     python -m PyInstaller `
         --noconfirm --clean --onefile --windowed `
+        @serviceData `
         --icon neko_visit/cat.ico --add-data "neko_visit/cat.ico:neko_visit" `
         --splash packaging/splash.png `
         --name TermiNeko `

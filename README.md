@@ -33,21 +33,21 @@ make install    # 裝到 ~/.local/bin，之後在哪裡都能直接打 neko shel
 
 在 Windows 上安裝桌面依賴後執行 `neko-visit`，或從 [GitHub Releases](https://github.com/Bar-a-killer/TermiNeko/releases) 下載 `TermiNeko.exe`。也可以在原始碼目錄執行 `./packaging/build_windows.ps1` 建置執行檔。第一次開啟時會替目前使用者註冊 `temineko://` 邀請連結。
 
-開啟後會先看到「我的貓」，可餵食、摸摸或讓貓咪重生。視窗左下角顯示名字、體重與飽食度，右下角顯示目前動作。「拜訪」分頁提供邀請與接待功能。
+開啟後會先看到「我的貓」，可餵食或摸摸貓咪。視窗左下角顯示名字、體重與飽食度，右下角顯示目前動作。「拜訪」分頁提供邀請與接待功能。
 
 桌面動畫目標為 30 FPS，拜訪預覽目標為 15 FPS。
 
-當 `port/python-terminal` 的 Windows 相關變更通過建置與執行檔啟動檢查後，GitHub Actions 會自動建立含有執行檔的 Release。在該分支手動執行 Windows 工作流程也會發行。
+當 `port/python-terminal` 的 Windows 相關變更通過建置與執行檔啟動檢查後，GitHub Actions 會自動建立含有執行檔的 Release。在該分支手動執行 Windows 工作流程也會發行。推送 `windows-desktop-*` 標籤則會建置並發行該標籤指向的版本。
 
 在 litai3 的 fork 中，推送到 `feat/windows-fps-release` 會自動建置。通過檢查後，可從[固定測試版連結](https://github.com/litai3/TermiNeko/releases/download/windows-preview/TermiNeko.exe) 下載最新的 `TermiNeko.exe`。
 
-主人在「拜訪」分頁按「邀請朋友接待」，等邀請建立後按「複製邀請」傳給朋友。朋友點開或貼上完整連結即可使用同一個服務，雙方確認後開始拜訪。
+在「拜訪」按「邀請朋友」，等畫面提示邀請已複製，就能貼到聊天訊息傳給朋友。朋友可以直接點開連結，也可以在程式內按「接受朋友的邀請」貼上。雙方確認後，主人會看到貓咪附近的畫面。
 
-「設定 → 開發者模式」可顯示「開發者」分頁，調整連線服務與選用的 STUN 位址，查看連線事件、傳輸方式與錯誤原因。服務預設為本機；跨電腦建立邀請時，需先設定可連線的 `wss://網域/visit` 或透過 `NEKO_VISIT_SERVICE` 提供預設值。關閉開發者模式後仍使用已儲存的設定。診斷紀錄僅在開啟期間保留於記憶體，最多 200 行。
+「設定 → 開發者模式」可顯示「開發者」分頁，調整連線服務與選用的 STUN 位址，查看連線事件、傳輸方式與錯誤原因。維護者可在 GitHub 的 Actions repository variables 設定 `NEKO_VISIT_SERVICE`（`wss://網域/visit`），讓執行檔內建拜訪服務。若發行時未提供服務，一般模式仍可接收含服務位址的邀請；開發者可指定自己的拜訪服務或在本機測試。關閉開發者模式後仍使用已儲存的設定。診斷紀錄僅在開啟期間保留於記憶體，最多 200 行。
 
 接待者預設使用目前的 Windows 桌布，接受前會看到桌布將對對方顯示的提醒；無法讀取系統桌布時需自行選擇圖片。應用程式畫面只會在接待者明確開啟分享時傳送，分享期間可隨時停止。Windows 版目前以主要螢幕為拜訪畫面。
 
-按「讓貓咪重生」可恢復初始年齡、體重、飽足度和心情，並保留名字和照顧紀錄。
+從「設定 → 讓貓咪重生」確認後可恢復初始年齡、體重、飽足度和心情，並保留名字和照顧紀錄。
 
 此桌面版本目前只啟用 Windows；Linux X11 支援會在實際測試後另行加入。
 

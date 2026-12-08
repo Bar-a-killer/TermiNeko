@@ -133,14 +133,14 @@ def test_rejected_invitation_can_be_retried(monkeypatch):
     window = desktop.VisitWindow()
     try:
         invitation = Invitation.create()
-        window._start_connection(invitation, "host")
+        window._start_connection(invitation, "host", "wss://visit.example.org/visit")
         first = window.network
         first.events.received.emit({"type": "error", "message": "邀請不存在"})
         assert first.stop_requested
         assert window.join_button.isEnabled() and window.invite_button.isEnabled()
         assert window.role is None and window.status_label.text() == "邀請不存在"
 
-        window._start_connection(invitation, "host")
+        window._start_connection(invitation, "host", "wss://visit.example.org/visit")
         first.events.received.emit({"type": "ended"})
         assert window.role == "host" and window.network is not first
     finally:
@@ -214,10 +214,24 @@ def test_developer_mode_settings_and_private_log(tmp_path, monkeypatch):
         window.show()
         window.tabs.setCurrentWidget(window.visit_page)
         assert window.invite_button.isVisible() and not window.service_input.isVisible()
+        assert not any(w.isVisible() for w in (window.copy_button, window.preview_label, window.share_button))
         window.invite_button.click()
         assert starts[-1][0] == "wss://visit.example.org/visit"
+        assert window.end_button.isVisible() and not window.invite_button.isVisible()
         window._on_event({"type": "created"})
-        assert window.copy_button.isEnabled() and window.diagnostic_log.toPlainText() == ""
+        assert window.copy_button.isVisible() and window.diagnostic_log.toPlainText() == ""
+        assert app.clipboard().text() == starts[-1][1].link(starts[-1][0])
+        window._on_event({"type": "ready"})
+        assert window.preview_label.isVisible() and not window.share_button.isVisible()
+        window._end_visit()
+        link = Invitation.create().link("wss://friend.example.org/visit")
+        monkeypatch.setattr(desktop.QInputDialog, "getText", lambda *_: (link, True))
+        monkeypatch.setattr(window, "_load_wallpaper", lambda: True)
+        window.join_button.click()
+        assert starts[-1][0] == "wss://friend.example.org/visit" and starts[-1][2] == "host"
+        window._on_event({"type": "ready"})
+        assert window.share_button.isVisible() and not window.preview_label.isVisible()
+        assert not window.preview.applications_shared
         window._end_visit()
         window.developer_mode.trigger()
         assert window.stun_input.isVisible() and window.diagnostic_log.isVisible()
