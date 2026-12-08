@@ -72,6 +72,13 @@ def create_directory(now: Callable[[], float] = time.monotonic) -> FastAPI:
         rooms[room_id] = Room(host=key.fingerprint, expires=timestamp + LEASE_SECONDS)
         return {"room": room_id, "term": 1}
 
+    @app.get("/v2/rooms/{room_id}")
+    async def current_host(room_id: str):
+        room = find(room_id)
+        if now() >= room.expires:
+            raise HTTPException(409, "正在等待備援接任")
+        return {"room": room_id, "term": room.term, "host": room.host}
+
     @app.post("/v2/rooms/{room_id}/renew")
     async def renew(room_id: str, auth: Authority):
         room = find(room_id)
