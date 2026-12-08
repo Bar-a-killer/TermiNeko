@@ -211,6 +211,8 @@ points = simulate(start_w=4.0, daily_kcal=260, days=180)
 
 ## 開發
 
+多人拜訪的設計提案涵蓋房間目錄、玩家直連、房主負載與跨網驗收方式。詳見[多人拜訪與輕量房間目錄](docs/multiplayer-visits.md)。
+
 ### 協作與發版
 
 1. 從最新的預設分支 `port/python-terminal` 開短期分支，例如 `feat/visit-invitation` 或 `fix/visit-retry`。每個 PR 聚焦一個可獨立驗收的改動，commit 標題沿用 `feat:`、`fix:`、`docs:` 等慣例。
