@@ -120,6 +120,33 @@ def test_host_sees_wallpaper_warning_before_confirming(monkeypatch):
     assert approvals == [True]
 
 
+def test_rejected_invitation_can_be_retried(monkeypatch):
+    from neko_visit import desktop
+    from neko_visit.crypto import Invitation
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self: None)
+    monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
+    monkeypatch.setattr(desktop.NetworkRunner, "start", lambda *_: None)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        invitation = Invitation.create()
+        window._start_connection(invitation, "host")
+        first = window.network
+        first.events.received.emit({"type": "error", "message": "邀請不存在"})
+        assert first.stop_requested
+        assert window.join_button.isEnabled() and window.invite_button.isEnabled()
+        assert window.role is None and window.status_label.text() == "邀請不存在"
+
+        window._start_connection(invitation, "host")
+        first.events.received.emit({"type": "ended"})
+        assert window.role == "host" and window.network is not first
+    finally:
+        window.close()
+        app.processEvents()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Qt desktop imports require Windows CI")
 def test_desktop_and_preview_frame_intervals(monkeypatch):
     from neko_visit import desktop
