@@ -32,7 +32,10 @@ PALETTE = {
     "M": 0x5A2324,
     "b": 0x5B8DD9,
     "B": 0x3F6FB8,
+    "c": 0xAACCF4,
+    "u": 0x294C79,
     "f": 0x9A6232,
+    "h": 0xD49955,
     "r": 0xE0483C,
     "R": 0xFF9A8A,
 }
@@ -58,12 +61,64 @@ def art(layer, k, x, top, rows):
 
 def bowl_layer(cat, k, x, level):
     layer = np.full_like(cat, 32)
-    if level > 0.66:
-        art(layer, k, x + 2, 4, ["ffff"])
+    # Four sprite pixels per world unit, on the same ground line as the cat.
+    scale, left = k / 4, x * 4
+    art(
+        layer,
+        scale,
+        left,
+        15,
+        (
+            ".......BBBbbbbbbbbbbbbBBB.......",
+            "....BBcccBBBBBBBBBBBBBBbbBBB....",
+            "..BccBBuuuuuuuuuuuuuuuuuuBBBBB..",
+            ".BcBBuuuuuuuuuuuuuuuuuuuuuuuBBB.",
+            "BcBBuuuuuuuuuuuuuuuuuuuuuuuuuBBB",
+            "BBuuuuuuuuuuuuuuuuuuuuuuuuuuuuBB",
+        ),
+    )
     if level > 0.02:
-        art(layer, k, x + 1, 3, ["ffffff" if level > 0.33 else ".ff.f."])
+        food_top = 19 if level > 0.66 else 15 if level > 0.33 else 12
+        art(
+            layer,
+            scale,
+            left + 4,
+            food_top,
+            (
+                ".......hhf..hfff........",
+                "....hhfffffffKffK.hh....",
+                "...hffffKffhhfKfffhff...",
+                "..fffKhfffKffffhhfffff..",
+                "..hhfffKKhfffhhfffKKhf..",
+                ".hfffKfffffKffffKffhfff.",
+                "fffKhffhhfKffhhfffKffffK",
+                "KhhfffKKhhfffKhffKKhhfff",
+                "KfffKKfKfffKKKfffKffffKK",
+            ),
+        )
     layer = np.where(cat != 32, cat, layer)
-    art(layer, k, x, 3, ["B......B", "BbbbbbbB", ".BbbbbB.", "..kkkk.."])
+    art(
+        layer,
+        scale,
+        left,
+        13,
+        (
+            ".c............................B.",
+            "ccB..........................bBB",
+            "BcccBB....................BbbBBu",
+            "BbbcccccccbbbbbbbbbbbbbbbbbBBBBu",
+            "BbbbbbccccccccbbbbbbbbbbbbbBBBuu",
+            ".BbcbbbbbbbbbbbbbbbbbbbbbbBBBuu.",
+            ".BbcbbbbbbbbbbbbbbbbbbbbbbBBBuu.",
+            "..BbcbbbbbbbbbbbbbbbbbbbbBBBuu..",
+            "..BbcbbbbbbbbbbbbbbbbbbbBBBBuu..",
+            "...BbbbbbbbbbbbbbbbbbbbBBBBuu...",
+            "....BbbbbbbbbbbbbbbbbBBBBBuu....",
+            ".....BBbbbbbbbbbbBBBBBBBuuu.....",
+            "......uuuBBBBBBBBBBBBBuuuu......",
+            "........uuuuuuuuuuuuuuuu........",
+        ),
+    )
     return layer
 
 
