@@ -54,6 +54,15 @@ def test_feed_rejects_bad_food(client):
     assert client.post("/cat/feed", json={"grams": -5}).status_code == 422
 
 
+def test_fatal_feed_requires_rebirth(client):
+    assert client.post("/cat/feed", json={"grams": 500}).json()["cat"]["dead"]
+    assert client.get("/cat").json()["dead"]
+    for op, body in (("feed", {}), ("play", {}), ("pet", {}), ("advance", {"hours": 1}), ("adopt", {"confirm": True})):
+        assert client.post(f"/cat/{op}", json=body).status_code == 409
+    assert not client.post("/cat/rebirth").json()["cat"]["dead"]
+    assert client.post("/cat/pet").status_code == 200
+
+
 def test_pet_and_log(client):
     client.post("/cat/pet")
     client.post("/cat/play")

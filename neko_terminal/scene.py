@@ -108,6 +108,9 @@ def scene(frame, w, h, k, t):
 
 
 def raster(cols, k, name, path, status):
+    nutrition = status.get().replace(f" {name} ", " ", 1)
+    if status.dead:
+        return "", False
     w = clamp(cols, 40, 400)
     k = fit_scale(w, k)
     rows = ceil(11 * k)
@@ -115,7 +118,6 @@ def raster(cols, k, name, path, status):
     t = now()
     fr = state(read_pane(path, width), t, width)
     data = base64.b64encode(scene(fr, w, rows * 2, k, t).tobytes()).decode("ascii")
-    nutrition = status.get().replace(f" {name} ", " ", 1)
     busy = fr.anim not in ("Idle", "Still", "Sleep") or fr.lift != 0 or fr.twist != 0
     return f"{w} {rows}\n{name} {fr.caption}\t{nutrition}\n{data}\n", busy
 

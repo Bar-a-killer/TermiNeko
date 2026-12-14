@@ -569,15 +569,16 @@ def session(pid, master, cols, rows, name, path):
                     clear_at = None
                     last_bar = None
                     next_frame = t
+                nutrition = status.get()
                 if t >= next_frame:
                     next_frame = t + 0.08
-                    update += cat.frame(display, path, now())
+                    update += cat.paint({}, display) if status.dead else cat.frame(display, path, now())
                 if pending_care:
                     text = "重生中…" if rebirth_pending else "餵食中…"
                 elif t < until:
                     text = message
                 else:
-                    text = status.get() or name
+                    text = nutrition or name
                 if text != last_bar:
                     update += display.status_bar(text, cols, rows)
                     last_bar = text
