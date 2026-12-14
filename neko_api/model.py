@@ -51,6 +51,7 @@ FOODS: dict[str, Food] = {
 
 
 class Mood(str, Enum):
+    DEAD = "dead"
     STARVING = "starving"
     HUNGRY = "hungry"
     FULL = "full"
@@ -60,6 +61,7 @@ class Mood(str, Enum):
 
 
 FACES = {
+    Mood.DEAD: "",
     Mood.STARVING: ">.<",
     Mood.HUNGRY: ";.;",
     Mood.FULL: "-.-",
@@ -67,6 +69,10 @@ FACES = {
     Mood.HAPPY: "^.^",
     Mood.OK: "o.o",
 }
+
+
+class CatDeadError(ValueError):
+    """這個操作需要等貓重生。"""
 
 
 @dataclass
@@ -85,7 +91,7 @@ class Cat:
     # 正在吃的這一餐（分幾口吃時，吃完碗才結算成一筆紀錄）
     meal_g: float = 0.0
     meal_kcal: float = 0.0
-    meal_extra: float = 0.0
+    dead: bool = False
 
     # ───────── 建立與存讀 ─────────
 
@@ -127,7 +133,7 @@ class Cat:
         for e in d.get("log") or []:
             if isinstance(e, list) and len(e) >= 2 and isinstance(e[0], str) and isinstance(e[1], str):
                 log.append((e[0], e[1]))
-        return cls(
+        cat = cls(
             name=s("name", DEFAULT_NAME),
             w=f("w", IDEAL),
             belly=max(f("belly", 0.0), 0.0),
@@ -141,8 +147,11 @@ class Cat:
             bowl_kcal=max(f("bowl_kcal", 0.0), 0.0),
             meal_g=max(f("meal_g", 0.0), 0.0),
             meal_kcal=max(f("meal_kcal", 0.0), 0.0),
-            meal_extra=max(f("meal_extra", 0.0), 0.0),
+            dead=d.get("dead") is True,
         )
+        if not cat.dead and cat.belly >= BELLY_CAPACITY * need(cat.w):
+            cat._die(cat.t)
+        return cat
 
     def to_dict(self) -> dict:
         return {
@@ -158,7 +167,7 @@ class Cat:
             "bowl_kcal": self.bowl_kcal,
             "meal_g": self.meal_g,
             "meal_kcal": self.meal_kcal,
-            "meal_extra": self.meal_extra,
+            "dead": self.dead,
             "log": [list(e) for e in self.log[-LOG_LIMIT:]],
         }
 
@@ -169,6 +178,8 @@ class Cat:
 
     def pass_time(self, dt: float, now: float | None = None) -> None:
         """經過 dt 秒：消耗熱量、把過飽的熱量存成體重、降低心情。"""
+        if self.dead:
+            return
         n = time.time() if now is None else now
         d = date_of(n)
         if d != self.day:
@@ -198,35 +209,38 @@ class Cat:
 
     def tick(self, now: float | None = None) -> None:
         """把真實時間算進去（上次計算到現在）。"""
+        if self.dead:
+            return
         n = time.time() if now is None else now
         dt = max(n - self.t, 0.0)
         self.t = n
         self.pass_time(dt, n)
 
-    def eat(self, kcal: float) -> float:
-        """吃下 kcal；超過肚子容量的熱量轉成體重，並回傳多出的 kcal。"""
-        self.belly += kcal
-        self.fed_today += kcal
-        overflow = self.belly - BELLY_CAPACITY * need(self.w)
-        if overflow <= 0.0:
-            return 0.0
+    def require_alive(self) -> None:
+        if self.dead:
+            raise CatDeadError(f"{self.name} 已死亡，請先讓貓咪重生。")
 
-        # 增重也會提高容量，用二分法找出填滿新容量後剩餘的熱量。
-        low, high = 0.0, overflow
-        tolerance = max(1e-9, overflow * 1e-12)
-        while high - low > tolerance:
-            extra = (low + high) / 2
-            capacity = BELLY_CAPACITY * need(self.w + extra / KCAL_PER_KG)
-            if extra + capacity < self.belly:
-                low = extra
-            else:
-                high = extra
-        self.w += high / KCAL_PER_KG
+    def _die(self, now: float) -> None:
+        self.dead = True
+        self.t = now
         self.belly = BELLY_CAPACITY * need(self.w)
-        return high
+        self.bowl_g = self.bowl_kcal = self.meal_g = self.meal_kcal = 0.0
+        self.note(f"{self.name} 飽食度達到 150%，因吃太撐而死亡。", now)
+
+    def eat(self, kcal: float, now: float | None = None) -> float:
+        """吃到容量上限時死亡，回傳這一口超出容量的 kcal。"""
+        self.require_alive()
+        capacity = BELLY_CAPACITY * need(self.w)
+        consumed = min(kcal, max(capacity - self.belly, 0.0))
+        self.fed_today += consumed
+        self.belly += kcal
+        if self.belly >= capacity:
+            self._die(time.time() if now is None else now)
+        return kcal - consumed
 
     def put_in_bowl(self, food: Food, grams: float) -> str:
         """放食物進碗裡（還沒吃）。零食會讓牠馬上開心一點。"""
+        self.require_alive()
         kcal = grams * food.kcal_per_kg / 1000.0
         self.joy = min(self.joy + food.joy, 100.0)
         self.bowl_g += grams
@@ -236,9 +250,9 @@ class Cat:
     def eat_from_bowl(self, grams: float, now: float | None = None) -> str | None:
         """從碗裡吃 grams 克（可以分幾口吃）。
 
-        吃到碗空的那一口結算這一餐、寫一筆紀錄，回傳訊息；還沒吃完或碗是空的回傳 None。
+        吃完或達到死亡門檻時回傳訊息，其餘情況回傳 None。
         """
-        if self.bowl_g <= 0.0 and self.bowl_kcal <= 0.0:
+        if self.dead or (self.bowl_g <= 0.0 and self.bowl_kcal <= 0.0):
             return None
         g = min(max(grams, 0.0), self.bowl_g)
         k = self.bowl_kcal * g / self.bowl_g if self.bowl_g > 0.0 else self.bowl_kcal
@@ -249,19 +263,17 @@ class Cat:
             g += self.bowl_g
             k += self.bowl_kcal
             self.bowl_g = self.bowl_kcal = 0.0
-        self.meal_extra += self.eat(k)
+        self.eat(k, now)
+        if self.dead:
+            return self.log[-1][1]
         self.meal_g += g
         self.meal_kcal += k
         if self.bowl_g > 0.0:
             return None
-        g, k, extra = self.meal_g, self.meal_kcal, self.meal_extra
-        self.meal_g = self.meal_kcal = self.meal_extra = 0.0
+        g, k = self.meal_g, self.meal_kcal
+        self.meal_g = self.meal_kcal = 0.0
         msg = f"吃了 {g:.0f} 克（{k:.0f} kcal）"
-        if extra > 0.0:
-            msg += f"，吃太撐，多的 {extra:.0f} kcal 變成了 {extra / KCAL_PER_KG * 1000:.0f} 克體重"
-            self.joy = max(self.joy - 5.0, 0.0)
-        else:
-            self.joy = min(self.joy + 6.0, 100.0)
+        self.joy = min(self.joy + 6.0, 100.0)
         self.note(msg, now)
         return f"{self.name} {msg}"
 
@@ -275,11 +287,13 @@ class Cat:
         return self.finish_bowl(now) or ""
 
     def pet(self) -> str:
+        self.require_alive()
         self.joy = min(self.joy + 3.0, 100.0)
         return f"你摸了摸 {self.name}。"
 
     def play(self, now: float | None = None) -> str:
         """丟球。餓壞了不玩，會丟出 ValueError。"""
+        self.require_alive()
         if self.belly <= 0.0:
             raise ValueError(f"{self.name} 餓到不想玩。先餵牠。")
         self.joy = min(self.joy + 18.0, 100.0)
@@ -289,6 +303,7 @@ class Cat:
 
     def advance(self, hours: float, now: float | None = None) -> str:
         """快轉時間（測試用）：年齡也跟著加。"""
+        self.require_alive()
         dt = hours * 3600.0
         self.pass_time(dt, now)
         self.born -= dt
@@ -303,6 +318,14 @@ class Cat:
         self.name = n
         return msg
 
+    def rebirth(self, now: float | None = None) -> str:
+        new = Cat.new(self.name, now)
+        new.log = self.log
+        msg = f"{self.name} 重生了！"
+        new.note(msg, now)
+        self.__dict__.update(new.__dict__)
+        return msg
+
     # ───────── 狀態 ─────────
 
     def bcs(self) -> int:
@@ -311,6 +334,8 @@ class Cat:
 
     def mood(self) -> Mood:
         """心情只看肚子和陪伴；睡不睡覺由畫面那邊決定（Claude 跑很久、等 shell 指令時才睡）。"""
+        if self.dead:
+            return Mood.DEAD
         n = need(self.w)
         if self.belly <= 0.0:
             return Mood.STARVING
@@ -346,13 +371,15 @@ def simulate(
     rng = random.Random(seed)
     c = Cat(name="sim", w=start_w, belly=need(start_w) / 3.0, joy=70.0, born=0.0, t=0.0, fed_today=0.0, day="sim")
     gap = 86400.0 / meals_per_day
-    out = [{"day": 0, "w": round(c.w, 4), "bcs": c.bcs(), "need": round(need(c.w), 1)}]
+    out = [{"day": 0, "w": round(c.w, 4), "bcs": c.bcs(), "need": round(need(c.w), 1), "dead": False}]
     for d in range(1, days + 1):
         for _ in range(meals_per_day):
+            if c.dead:
+                break
             c.pass_time(gap, (d - 1) * 86400.0)
             portion = daily_kcal / meals_per_day
             if jitter:
                 portion *= 1.0 + rng.uniform(-jitter, jitter)
-            c.eat(portion)
-        out.append({"day": d, "w": round(c.w, 4), "bcs": c.bcs(), "need": round(need(c.w), 1)})
+            c.eat(portion, (d - 1) * 86400.0)
+        out.append({"day": d, "w": round(c.w, 4), "bcs": c.bcs(), "need": round(need(c.w), 1), "dead": c.dead})
     return out

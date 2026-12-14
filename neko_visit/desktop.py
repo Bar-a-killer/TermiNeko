@@ -38,10 +38,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from neko_api import core
 from neko_api.store import default_path
 from neko_terminal.animation import act, read_pane, state
-from neko_terminal.care import StatusLine
+from neko_terminal.care import StatusLine, request
 
 from .cat_image import FoodBowl, cat_sprite, desktop_frame_x
 from .client import VisitConnection
@@ -286,6 +285,7 @@ class VisitWindow(QMainWindow):
         self.positions = CatPositions()
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.nutrition = StatusLine()
+        self.dead = False
         self.next_nutrition_check = 0.0
         self.first_render_ready = False
         self.render_future: Future | None = self.pool.submit(self._render_local)
@@ -328,6 +328,10 @@ class VisitWindow(QMainWindow):
         self.pet_button = QPushButton("摸我的貓")
         self.pet_button.clicked.connect(lambda: self._care("pet", "pet"))
         controls.addWidget(self.pet_button)
+        self.rebirth_button = QPushButton("讓貓咪重生")
+        self.rebirth_button.clicked.connect(lambda: self._care("rebirth", "jump"))
+        self.rebirth_button.hide()
+        controls.addWidget(self.rebirth_button)
 
         home_layout.addLayout(controls)
 
@@ -553,9 +557,15 @@ class VisitWindow(QMainWindow):
         self._start_host(invitation_text)
 
     def _care(self, operation: str, animation: str) -> None:
-        result = core.run({"op": operation})
-        if result["ok"]:
-            name = result["cat"]["name"]
+        try:
+            result = request(operation)
+        except (ValueError, OSError) as exc:
+            self._show_error("無法更新貓咪狀態，請確認存檔後再試。", str(exc))
+            return
+        cat = result["cat"]
+        name = cat["name"]
+        dead = cat.get("dead", False)
+        if not dead:
             act(
                 animation,
                 WORLD_WIDTH,
@@ -565,11 +575,41 @@ class VisitWindow(QMainWindow):
                 idle_salt=self.idle_salt,
                 movement_speed=MOVEMENT_SPEED,
             )
-            self.status_label.setText(result.get("message") or f"{name} 很高興。")
-        else:
-            self._show_error("無法更新貓咪狀態，請確認存檔後再試。", result["error"])
+        if dead != self.dead:
+            self._set_dead(dead)
+            # 忽略操作前已在背景繪製的舊畫格。
+            if self.render_future is not None:
+                self.render_future.cancel()
+            self.render_future = self.pool.submit(self._render_local, True)
+        self.status_label.setText(result.get("message") or f"{name} 很高興。")
 
-    def _render_local(self) -> tuple[Image.Image, float, str, str, FoodBowl | None]:
+    def _set_dead(self, dead: bool) -> None:
+        self.dead = dead
+        self.feed_button.setEnabled(not dead)
+        self.pet_button.setEnabled(not dead)
+        self.invite_button.setEnabled(not dead)
+        self.rebirth_button.setVisible(dead)
+        self.home_sprite.setVisible(not dead)
+        if dead:
+            if self.role == "owner":
+                self._end_visit()
+            self.local_image = self.overlay.local = self.overlay.local_bowl = None
+            self.overlay.update()
+            self.home_sprite.clear()
+            self.home_bowl.hide()
+            self.activity_label.clear()
+            self.status_label.setText("貓咪已死亡。按「讓貓咪重生」可讓牠回來。")
+        else:
+            self.status_label.setText("貓咪重生了！")
+
+    def _render_local(self, refresh: bool = False) -> tuple[Image.Image | None, float, str, str, FoodBowl | None]:
+        if refresh or time.monotonic() >= self.next_nutrition_check:
+            if refresh:
+                self.nutrition.invalidate()
+            self.nutrition.get()
+            self.next_nutrition_check = time.monotonic() + 1
+        if self.nutrition.dead:
+            return None, 0.5, "", self.nutrition.text, None
         pane = read_pane(default_path().with_name("pane.json"), WORLD_WIDTH)
         frame = state(pane, time.time(), WORLD_WIDTH, idle_salt=self.idle_salt, movement_speed=MOVEMENT_SPEED)
         bowl = None
@@ -578,9 +618,6 @@ class VisitWindow(QMainWindow):
             meal = state(pane, pane.start + pane.script.marks["eat0"], WORLD_WIDTH)
             anchor = desktop_frame_x(meal.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
             bowl = FoodBowl(anchor, (frame.bowl[0] - meal.x) * 2, frame.bowl[1])
-        if time.monotonic() >= self.next_nutrition_check:
-            self.nutrition.get()
-            self.next_nutrition_check = time.monotonic() + 1
         x = desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
         return cat_sprite(frame), x, frame.caption, self.nutrition.text, bowl
 
@@ -592,9 +629,13 @@ class VisitWindow(QMainWindow):
         except Exception as exc:
             self._show_error("貓咪畫面暫時無法更新。", str(exc))
         else:
-            sprite = _pixmap(self.local_image)
-            self.overlay.update_sprite(sprite, self.positions.local, bowl)
-            if self.tabs.currentIndex() == 0:
+            dead = self.local_image is None
+            if dead != self.dead:
+                self._set_dead(dead)
+            if self.local_image is not None:
+                sprite = _pixmap(self.local_image)
+                self.overlay.update_sprite(sprite, self.positions.local, bowl)
+            if self.local_image is not None and self.tabs.currentIndex() == 0:
                 self.home_sprite.setPixmap(sprite)
                 self.home_sprite.move(
                     round(self.positions.local * (self.cat_stage.width() - self.home_sprite.width())),
@@ -619,7 +660,8 @@ class VisitWindow(QMainWindow):
             if self.activity_label.text() != caption:
                 self.activity_label.setText(caption)
             if (
-                self.ready
+                self.local_image is not None
+                and self.ready
                 and self.role == "owner"
                 and self.network is not None
                 and (self.cat_pending is None or self.cat_pending.done())
@@ -829,7 +871,7 @@ class VisitWindow(QMainWindow):
         self._update_visit_controls()
         self.preview_label.clear()
         self.preview_label.setText("拜訪開始後，這裡會顯示貓咪周圍")
-        self.status_label.setText("拜訪已結束，貓咪回家了。")
+        self.status_label.setText("拜訪已結束。" if self.dead else "拜訪已結束，貓咪回家了。")
 
     def _end_visit(self) -> None:
         self._log("結束這次拜訪")

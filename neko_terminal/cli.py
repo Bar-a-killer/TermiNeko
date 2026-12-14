@@ -37,6 +37,13 @@ def dispatch(args):
         except (IndexError, ValueError, OverflowError):
             return default
 
+    if cmd in ("do", "dump", "portrait"):
+        status_line = care.StatusLine()
+        text = status_line.get()
+        if status_line.dead:
+            print(text)
+            return 0
+
     if cmd == "line":
         print(care.request("line")["message"])
     elif cmd == "do":

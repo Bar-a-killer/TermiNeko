@@ -45,7 +45,7 @@ class Store:
             needs_save = any(
                 not isinstance(d.get(key), (float, int)) or not math.isfinite(d[key]) for key in ("born", "t")
             )
-            return cat, needs_save
+            return cat, needs_save or (cat.dead and d.get("dead") is not True)
         except FileNotFoundError:
             return Cat.new(now=now), True
         except (OSError, ValueError, TypeError, OverflowError) as exc:
@@ -68,6 +68,11 @@ class Store:
             cat.tick(n)
             # 碗裡有剩（舊版存檔），牠在你不在的時候吃掉了
             meal = cat.finish_bowl(n)
+            if cat.dead and (meal is not None or needs_save):
+                # 舊存檔可能在讀取時達到上限，即使接下來的操作被拒絕也要保存死亡。
+                self.save(cat)
+                needs_save = False
+                meal = None
             yield cat
             if not read_only or needs_save or meal is not None:
                 self.save(cat)

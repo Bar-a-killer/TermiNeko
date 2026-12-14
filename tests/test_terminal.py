@@ -59,6 +59,21 @@ def test_interrupt_legacy_sleep_after_resize(tmp_path, monkeypatch):
     assert after.pose == before.pose
 
 
+def test_dead_cat_has_no_raster_or_portrait_until_rebirth(tmp_path, monkeypatch, capsys):
+    from neko_api import core
+
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    assert core.run({"op": "feed", "grams": 500})["cat"]["dead"]
+    assert main(["raster", "60"]) == 0
+    assert capsys.readouterr().out == ""
+    assert main(["portrait"]) == 0
+    assert capsys.readouterr().out.startswith("已死亡")
+    assert not core.run({"op": "rebirth"})["cat"]["dead"]
+    assert main(["raster", "60"]) == 0
+    assert capsys.readouterr().out.startswith("60 11\n")
+
+
 def test_shell_buffers_split_sequences_and_restores_primary_screen():
     display = Display(80, 23)
     assert display.process(b"hello\x1b[") == b"hello"

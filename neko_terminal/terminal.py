@@ -11,7 +11,7 @@ from functools import lru_cache
 from wcwidth import wcswidth, wcwidth
 
 from .animation import act, fit_scale, now, read_pane, state, world_width
-from .care import StatusLine
+from .care import StatusLine, rebirth
 from .scene import NONE, scene
 
 
@@ -58,6 +58,7 @@ def fullscreen(name, path):
     zoom = 1.0
     message, until = "", 0.0
     last_size = None
+    was_dead = False
     actions = {
         c: what
         for keys, what in [("e1", "eat"), ("p2", "pet"), ("b3", "play"), ("c4", "call"), ("j5 ", "jump"), ("n6", "nap")]
@@ -69,13 +70,18 @@ def fullscreen(name, path):
             while True:
                 w, rows = os.get_terminal_size(0)
                 out = []
-                if (w, rows) != last_size:
+                nutrition = status.get() if w >= 40 and rows >= 8 else ""
+                if (w, rows) != last_size or status.dead != was_dead:
                     out.append("\x1b[0m\x1b[2J\x1b[H")
                     last_size = w, rows
+                    was_dead = status.dead
                 k = fit_scale(w, (rows - 1) * 2 / 30 * zoom)
                 if w < 40 or rows < 8:
                     hint = fit_text("視窗太小了（至少 40×8），q 離開", max(0, w - 1))
                     out.append("\x1b[H\x1b[2K" + hint)
+                elif status.dead:
+                    hint = fit_text(f"R 重生  q 離開  {nutrition}", w - 1)
+                    out.append(cursor(rows - 1, 0) + "\x1b[2K" + hint)
                 else:
                     width = world_width(w, k)
                     t = now()
@@ -88,7 +94,7 @@ def fullscreen(name, path):
                                 out.append(sgr(fg, bg))
                                 last = fg, bg
                             out.append(chr(ch))
-                    nutrition = status.get().replace(f" {name} ", " ", 1)
+                    nutrition = nutrition.replace(f" {name} ", " ", 1)
                     left = "  " + (message if t < until else f"{name} {frame.caption}  {nutrition}")
                     keys = f"e 吃飯  p 摸摸  b 丟球  c 叫牠  j 跳  n 哄睡  +/- 大小（×{k:.1f}）  q 離開 "
                     if wcswidth(left + keys) + 2 > w:
@@ -117,7 +123,11 @@ def fullscreen(name, path):
                     for ch in data.decode(errors="ignore"):
                         if ch == "q":
                             return
-                        if ch in actions and w >= 40 and rows >= 8:
+                        if status.dead and ch in "rR":
+                            message = rebirth(path)
+                            until = now() + 3
+                            status.invalidate()
+                        elif ch in actions and not status.dead and w >= 40 and rows >= 8:
                             message = act(actions[ch], w, k, name, path)
                             until = now() + 3
                         elif ch in "+=":
