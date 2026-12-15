@@ -109,9 +109,9 @@ def test_old_save_at_capacity_stays_dead_after_time_passes(store):
     old = Cat.new("小黑", NOW).to_dict()
     del old["dead"]
     old["belly"] = 1.5 * need(old["w"])
-    store.path.write_text(json.dumps(old))
+    store.path.write_text(json.dumps(old), encoding="utf-8")
     assert core.run({"op": "status"}, store, now=NOW + 86400)["cat"]["dead"]
-    assert json.loads(store.path.read_text())["dead"]
+    assert json.loads(store.path.read_text(encoding="utf-8"))["dead"]
     assert len(core.run({"op": "log"}, store, now=NOW + 86400)["log"]) == 2
 
 
