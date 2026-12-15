@@ -643,13 +643,13 @@ class VisitWindow(QMainWindow):
                 )
                 self.home_bowl.setVisible(bowl is not None)
                 if bowl is not None:
-                    image = bowl.image()
+                    image = bowl.image(scale=2)
                     self.home_bowl.setPixmap(_pixmap(image))
                     self.home_bowl.setGeometry(
                         bowl.left(self.cat_stage.width(), self.home_sprite.width(), 2),
-                        self.cat_stage.height() - image.height * 2 - 3,
-                        image.width * 2,
-                        image.height * 2,
+                        self.cat_stage.height() - image.height - 3,
+                        image.width,
+                        image.height,
                     )
             if self.nutrition.error:
                 if self.nutrition_label.text() != "暫時無法讀取貓咪狀態":

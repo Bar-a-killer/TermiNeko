@@ -47,11 +47,12 @@ class FoodBowl:
         center = self.x * (area_width - sprite_width) + sprite_width / 2
         return round(center + (self.offset - 8) * scale)
 
-    def image(self):
+    def image(self, scale: int = 1):
         level = 1.0 if self.level > 0.66 else 0.5 if self.level > 0.33 else 0.1 if self.level > 0.02 else 0
-        return _bowl_image(level)
+        return _bowl_image(level, scale)
 
 
-@lru_cache(maxsize=4)
-def _bowl_image(level):
-    return _rgba(bowl_layer(np.full((10, 16), 32, dtype=np.uint8), 2, 0, level))
+@lru_cache(maxsize=8)
+def _bowl_image(level, scale):
+    canvas = np.full((10 * scale, 16 * scale), 32, dtype=np.uint8)
+    return _rgba(bowl_layer(canvas, 2 * scale, 0, level))
