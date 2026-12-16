@@ -107,6 +107,47 @@ def test_feeding_message_fits_on_one_terminal_row(cols):
     assert 0 <= wcswidth(text) < cols
 
 
+@pytest.mark.parametrize("key", [b"e", b"1"])
+def test_fullscreen_feeding_updates_saved_belly(key, tmp_path, monkeypatch):
+    from neko_api.core import run
+
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    before = run({"op": "status"})["cat"]
+    pane = tmp_path / "pane-term.json"
+    start = 1700000000
+    monkeypatch.setenv("NEKO_NOW", str(start))
+
+    def inputs():
+        yield key
+        script = read_pane(pane, 80).script
+        end = start + next(seg.start for seg in script.segments if seg.caption == "吃飽了")
+        monkeypatch.setenv("NEKO_NOW", str(end - 0.01))
+        yield key
+        assert run({"op": "status"})["cat"]["fed_today_kcal"] == 0
+        monkeypatch.setenv("NEKO_NOW", str(end))
+        yield b"x"
+        assert run({"op": "status"})["cat"]["fed_today_kcal"] == 38
+        monkeypatch.setenv("NEKO_NOW", str(start + script.t))
+        yield b"x"
+        yield b"q"
+
+    keys = inputs()
+    monkeypatch.setattr(terminal.os, "get_terminal_size", lambda fd: terminal_size((80, 24)))
+    monkeypatch.setattr(terminal.os, "read", lambda fd, size: next(keys))
+    monkeypatch.setattr(terminal.select, "select", lambda *args: ([0], [], []))
+    monkeypatch.setattr(terminal, "raw_terminal", nullcontext)
+    monkeypatch.setattr(terminal, "emit", lambda text: None)
+    monkeypatch.setattr(terminal, "scene", lambda *args: [])
+
+    terminal.fullscreen(before["name"], pane)
+
+    after = run({"op": "status"})["cat"]
+    assert after["belly_pct"] > before["belly_pct"]
+    assert after["fed_today_kcal"] == 38
+    assert json.loads(pane.read_text())["act"] == "eat"
+
+
 def test_fullscreen_narrow_pane_redraw_stays_on_first_row(monkeypatch):
     screen = pyte.Screen(12, 2)
     stream = pyte.Stream(screen)

@@ -10,8 +10,8 @@ from functools import lru_cache
 
 from wcwidth import wcswidth, wcwidth
 
-from .animation import act, fit_scale, now, read_pane, state, world_width
-from .care import StatusLine
+from .animation import act, fit_scale, now, read_pane, start_action, state, world_width
+from .care import StatusLine, request
 from .scene import NONE, scene
 
 
@@ -55,6 +55,7 @@ def cursor(row, col):
 
 def fullscreen(name, path):
     status = StatusLine()
+    meal_started = None
     zoom = 1.0
     message, until = "", 0.0
     last_size = None
@@ -79,7 +80,20 @@ def fullscreen(name, path):
                 else:
                     width = world_width(w, k)
                     t = now()
-                    frame = state(read_pane(path, width), t, width)
+                    pane = read_pane(path, width)
+                    if meal_started is not None:
+                        if pane is None or pane.start != meal_started:
+                            meal_started = None
+                        elif t >= pane.start + pane.script.marks["eat1"]:
+                            meal_started = None
+                            try:
+                                request("feed", "dry")
+                                status.invalidate()
+                                until = t
+                            except (OSError, ValueError) as exc:
+                                message = str(exc)
+                                until = t + 3
+                    frame = state(pane, t, width)
                     last = None
                     for r, row in enumerate(scene(frame, w, 2 * (rows - 1), k, t)):
                         out.append(cursor(r, 0))
@@ -118,7 +132,17 @@ def fullscreen(name, path):
                         if ch == "q":
                             return
                         if ch in actions and w >= 40 and rows >= 8:
-                            message = act(actions[ch], w, k, name, path)
+                            if actions[ch] == "eat":
+                                if meal_started is not None:
+                                    continue
+                                try:
+                                    meal_started = start_action("eat", w, k, path)
+                                    message = f"{name} 準備吃飯。"
+                                except (OSError, ValueError) as exc:
+                                    message = str(exc)
+                            else:
+                                meal_started = None
+                                message = act(actions[ch], w, k, name, path)
                             until = now() + 3
                         elif ch in "+=":
                             zoom = min(4, zoom * 1.25)
