@@ -10,8 +10,8 @@ from functools import lru_cache
 
 from wcwidth import wcswidth, wcwidth
 
-from .animation import act, fit_scale, now, read_pane, state, world_width
-from .care import StatusLine, rebirth
+from .animation import act, fit_scale, now, read_pane, start_action, state, world_width
+from .care import StatusLine, rebirth, request
 from .scene import NONE, scene
 
 
@@ -55,6 +55,7 @@ def cursor(row, col):
 
 def fullscreen(name, path):
     status = StatusLine()
+    meal_started = None
     zoom = 1.0
     message, until = "", 0.0
     last_size = None
@@ -80,12 +81,27 @@ def fullscreen(name, path):
                     hint = fit_text("視窗太小了（至少 40×8），q 離開", max(0, w - 1))
                     out.append("\x1b[H\x1b[2K" + hint)
                 elif status.dead:
+                    meal_started = None
                     hint = fit_text(f"R 重生  q 離開  {nutrition}", w - 1)
                     out.append(cursor(rows - 1, 0) + "\x1b[2K" + hint)
                 else:
                     width = world_width(w, k)
                     t = now()
-                    frame = state(read_pane(path, width), t, width)
+                    pane = read_pane(path, width)
+                    if meal_started is not None:
+                        if pane is None or pane.start != meal_started or pane.script.bowl is None:
+                            meal_started = None
+                        elif t >= pane.start + pane.script.marks["eat1"]:
+                            meal_started = None
+                            try:
+                                request("feed", "dry")
+                                status.invalidate()
+                                until = t
+                                continue  # Refresh satiety and death state before drawing the completed meal.
+                            except (OSError, ValueError) as exc:
+                                message = str(exc)
+                                until = t + 3
+                    frame = state(pane, t, width)
                     last = None
                     for r, row in enumerate(scene(frame, w, 2 * (rows - 1), k, t)):
                         out.append(cursor(r, 0))
@@ -128,7 +144,17 @@ def fullscreen(name, path):
                             until = now() + 3
                             status.invalidate()
                         elif ch in actions and not status.dead and w >= 40 and rows >= 8:
-                            message = act(actions[ch], w, k, name, path)
+                            if actions[ch] == "eat":
+                                if meal_started is not None:
+                                    continue
+                                try:
+                                    meal_started = start_action("eat", w, k, path)
+                                    message = f"{name} 準備吃飯。"
+                                except (OSError, ValueError) as exc:
+                                    message = str(exc)
+                            else:
+                                meal_started = None
+                                message = act(actions[ch], w, k, name, path)
                             until = now() + 3
                         elif ch in "+=":
                             zoom = min(4, zoom * 1.25)

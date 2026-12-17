@@ -512,6 +512,12 @@ MESSAGES = {
 def act(what, cols, scale, name, path, *, idle_salt=0, movement_speed=1.0):
     if what not in MESSAGES:
         return "可以用：eat（吃飯）、pet（摸摸）、play（丟球）、call（叫牠）、jump（跳）、nap（哄睡）"
+    start_action(what, cols, scale, path, idle_salt=idle_salt, movement_speed=movement_speed)
+    return MESSAGES[what].format(name)
+
+
+def start_action(what, cols, scale, path, *, idle_salt=0, movement_speed=1.0):
+    """Publish an action and return the playback timestamp used by renderers."""
     cols = clamp(cols, 40, 400)
     width = world_width(cols, fit_scale(cols, scale))
     t = now()
@@ -527,4 +533,4 @@ def act(what, cols, scale, name, path, *, idle_salt=0, movement_speed=1.0):
     finally:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
-    return MESSAGES[what].format(name)
+    return t
