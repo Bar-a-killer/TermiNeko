@@ -11,6 +11,7 @@ on:
       - neko_api/**
       - neko_terminal/**
       - neko_visit/**
+      - packaging/build_renderer.py
       - packaging/build_windows.ps1
       - packaging/windows_entry.py
       - packaging/splash.png
