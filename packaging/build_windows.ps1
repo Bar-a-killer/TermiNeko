@@ -19,18 +19,23 @@ try {
         [IO.File]::WriteAllText($serviceFile, $env:NEKO_VISIT_SERVICE)
         $serviceData = @('--add-data', ("${serviceFile}:neko_visit"))
     }
+
+    # Build the pixel kernel once with MSVC instead of shipping the LLVM/JIT toolchain.
+    python packaging/build_renderer.py
+    if ($LASTEXITCODE -ne 0) { throw "Native cat renderer build failed." }
+
     python -m PyInstaller `
         --noconfirm --clean --onefile --windowed `
         @serviceData `
         --icon neko_visit/cat.ico --add-data "neko_visit/cat.ico:neko_visit" `
         --splash packaging/splash.png `
         --name TermiNeko `
-        --collect-all aiortc `
-        --collect-all av `
-        --collect-all llvmlite `
-        --collect-all numba `
-        --collect-all mss `
-        --collect-all websockets `
+        --paths build/renderer `
+        --hidden-import _temineko_draw `
+        --exclude-module neko_terminal._draw `
+        --exclude-module numba --exclude-module llvmlite `
+        --collect-submodules av --collect-binaries av `
+        --hidden-import mss.windows `
         packaging/windows_entry.py
     if ($LASTEXITCODE -ne 0) { throw "Windows executable build failed." }
 
