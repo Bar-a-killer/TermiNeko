@@ -16,7 +16,7 @@ build: $(BIN) ## 安裝 Python 版終端機程式與依賴
 shell: $(BIN) ## 開一個 shell，貓住在終端機的空白處（exit 離開）
 	@$(BIN) shell
 
-cat: $(BIN) ## 全螢幕的貓（q 離開）
+cat: $(BIN) ## 全螢幕的貓（s 切換狀態，q 離開）
 	@$(BIN)
 
 codex: $(BIN) ## 開啟 Codex CLI，輸入框下方常駐像素貓（需要 tmux）

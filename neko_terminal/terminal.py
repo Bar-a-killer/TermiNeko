@@ -53,13 +53,40 @@ def cursor(row, col):
     return f"\x1b[{row + 1};{col + 1}H"
 
 
+def status_panel(status, cols, rows):
+    cat = status.cat
+    title = "貓咪狀態"
+    if not cat:
+        lines = [status.error or "無法讀取貓咪狀態"]
+    else:
+        title += f" · {cat['name']}"
+        if cat["dead"]:
+            lines = ["已死亡，等待重生"]
+        else:
+            hunger = {"starving": "餓壞了", "hungry": "有點餓", "full": "很飽"}.get(cat["mood"], "不餓")
+            lines = [f"飢餓度    {hunger}"]
+        lines += [f"飽食度    {cat['belly_pct']:g}%", f"體重      {cat['weight_kg']:.2f} kg"]
+        if not cat["dead"]:
+            lines.append(f"心情      {cat['joy']:g} / 100")
+
+    body = [title, "", *lines]
+    top = (rows - 1 - len(body)) // 2
+    left = max(1, (cols - 36) // 2)
+    out = ["\x1b[0m\x1b[2J"]
+    for row, line in enumerate(body, top):
+        line = "".join(ch if ch.isprintable() else " " for ch in line)
+        out.extend((cursor(row, left), fit_text(line, cols - left - 1)))
+    out.extend((cursor(rows - 1, 0), "s 返回動畫  q 離開"))
+    return "".join(out)
+
+
 def fullscreen(name, path):
     status = StatusLine()
     meal_started = None
     zoom = 1.0
     message, until = "", 0.0
-    last_size = None
-    was_dead = False
+    show_status = False
+    last_view = last_panel = None
     actions = {
         c: what
         for keys, what in [("e1", "eat"), ("p2", "pet"), ("b3", "play"), ("c4", "call"), ("j5 ", "jump"), ("n6", "nap")]
@@ -71,36 +98,44 @@ def fullscreen(name, path):
             while True:
                 w, rows = os.get_terminal_size(0)
                 out = []
-                nutrition = status.get() if w >= 40 and rows >= 8 else ""
-                if (w, rows) != last_size or status.dead != was_dead:
-                    out.append("\x1b[0m\x1b[2J\x1b[H")
-                    last_size = w, rows
-                    was_dead = status.dead
+                fits = w >= 40 and rows >= 8
+                nutrition = status.get(details=show_status) if fits else ""
                 k = fit_scale(w, (rows - 1) * 2 / 30 * zoom)
-                if w < 40 or rows < 8:
+                width = world_width(w, k)
+                t = now()
+                pane = None
+                if fits and not status.dead and (not show_status or meal_started is not None):
+                    pane = read_pane(path, width)
+                if fits and meal_started is not None:
+                    if pane is None or pane.start != meal_started or pane.script.bowl is None:
+                        meal_started = None
+                    elif t >= pane.start + pane.script.marks["eat1"]:
+                        meal_started = None
+                        try:
+                            request("feed", "dry")
+                            status.invalidate()
+                            until = t
+                            continue  # Refresh satiety and death state before drawing the completed meal.
+                        except (OSError, ValueError) as exc:
+                            message = str(exc)
+                            until = t + 3
+
+                view = (w, rows, show_status, status.dead)
+                if view != last_view:
+                    out.append("\x1b[0m\x1b[2J\x1b[H")
+                    last_view, last_panel = view, None
+                if not fits:
                     hint = fit_text("視窗太小了（至少 40×8），q 離開", max(0, w - 1))
                     out.append("\x1b[H\x1b[2K" + hint)
+                elif show_status:
+                    panel = status_panel(status, w, rows)
+                    if panel != last_panel:
+                        out.append(panel)
+                        last_panel = panel
                 elif status.dead:
-                    meal_started = None
-                    hint = fit_text(f"R 重生  q 離開  {nutrition}", w - 1)
+                    hint = fit_text(f"R 重生  s 狀態  q 離開  {nutrition}", w - 1)
                     out.append(cursor(rows - 1, 0) + "\x1b[2K" + hint)
                 else:
-                    width = world_width(w, k)
-                    t = now()
-                    pane = read_pane(path, width)
-                    if meal_started is not None:
-                        if pane is None or pane.start != meal_started or pane.script.bowl is None:
-                            meal_started = None
-                        elif t >= pane.start + pane.script.marks["eat1"]:
-                            meal_started = None
-                            try:
-                                request("feed", "dry")
-                                status.invalidate()
-                                until = t
-                                continue  # Refresh satiety and death state before drawing the completed meal.
-                            except (OSError, ValueError) as exc:
-                                message = str(exc)
-                                until = t + 3
                     frame = state(pane, t, width)
                     last = None
                     for r, row in enumerate(scene(frame, w, 2 * (rows - 1), k, t)):
@@ -112,9 +147,9 @@ def fullscreen(name, path):
                             out.append(chr(ch))
                     nutrition = nutrition.replace(f" {name} ", " ", 1)
                     left = "  " + (message if t < until else f"{name} {frame.caption}  {nutrition}")
-                    keys = f"e 吃飯  p 摸摸  b 丟球  c 叫牠  j 跳  n 哄睡  +/- 大小（×{k:.1f}）  q 離開 "
+                    keys = f"s 狀態  e 吃飯  p 摸摸  b 丟球  c 叫牠  j 跳  n 哄睡  +/- 大小（×{k:.1f}）  q 離開 "
                     if wcswidth(left + keys) + 2 > w:
-                        keys = "e吃 p摸 b球 c叫 j跳 n睡 ±大小 q離開 "
+                        keys = "s狀態 q離開  e吃 p摸 b球 c叫 j跳 n睡 ±大小"
                     width = w - 1
                     keys = fit_text(keys, width)
                     left = "".join(char if char.isprintable() else " " for char in left)
@@ -129,7 +164,8 @@ def fullscreen(name, path):
                             "\x1b[0m",
                         )
                     )
-                emit("".join(out))
+                if out:
+                    emit("".join(out))
                 if select.select([0], [], [], 0.033)[0]:
                     data = os.read(0, 1024)
                     if not data or data == b"\x1b" or b"\x03" in data:
@@ -139,11 +175,15 @@ def fullscreen(name, path):
                     for ch in data.decode(errors="ignore"):
                         if ch == "q":
                             return
-                        if status.dead and ch in "rR":
+                        if ch in "sS" and fits:
+                            show_status = not show_status
+                        elif show_status:
+                            continue
+                        elif status.dead and ch in "rR":
                             message = rebirth(path)
                             until = now() + 3
                             status.invalidate()
-                        elif ch in actions and not status.dead and w >= 40 and rows >= 8:
+                        elif ch in actions and not status.dead and fits:
                             if actions[ch] == "eat":
                                 if meal_started is not None:
                                     continue

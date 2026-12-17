@@ -44,7 +44,7 @@ make shell
 |---|---|
 | 餵食 | 先按 `Ctrl+]`，再按 `1` 乾糧、`2` 濕食或 `3` 零食。連按兩次 `Ctrl+]` 會把按鍵送給 shell。 |
 | 讓貓重生 | 先按 `Ctrl+]`，再按 `R`。Windows 桌面版則從「設定 → 讓貓咪重生」操作。 |
-| 看全螢幕動畫 | 在專案目錄執行 `make cat`，按 `q` 離開。 |
+| 看全螢幕動畫與貓咪狀態 | 在專案目錄執行 `make cat`。按 `s` 查看飢餓度、飽食度、體重與心情，再按一次回到動畫。兩個畫面都可按 `q` 離開。 |
 | 在其他目錄叫出貓 | 執行 `make install`，確認 `~/.local/bin` 在 `PATH` 中，即可使用 `neko shell`、`neko feed wet` 或 `neko line`。保留專案的 `.venv`。 |
 
 tmux 狀態列可以用 `set -g status-right '#(neko line)'` 顯示一行貓咪狀態。第一次畫動畫時，Numba 會編譯並快取繪圖運算，啟動可能稍久。

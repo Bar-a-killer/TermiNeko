@@ -1,4 +1,4 @@
-"""neko                      全螢幕的貓（按 q 離開）
+"""neko                      全螢幕的貓（s 切換狀態，q 離開）
 neko shell                貓住在終端機的空白處（exit 離開）
 neko line                 印一行狀態
 neko portrait             印出 Codex 對話的像素貓
