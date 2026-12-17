@@ -177,7 +177,7 @@ def test_home_shows_terminal_status_and_keeps_it_visible_during_visits(tmp_path,
     monkeypatch.delenv("NEKO_CORE", raising=False)
     with Store().edit() as cat:
         cat.name = "橘子"
-        cat.belly = 1.5 * need(cat.w)
+        cat.belly = 1.4 * need(cat.w)
     app = desktop.QApplication.instance() or desktop.QApplication([])
     window = desktop.VisitWindow()
     try:
@@ -186,12 +186,66 @@ def test_home_shows_terminal_status_and_keeps_it_visible_during_visits(tmp_path,
         window._update_local()
         assert window.windowTitle() == "TermiNeko"
         assert window.feed_button.isVisible() and not window.service_input.isVisible()
-        assert "橘子" in window.nutrition_label.text() and "150%" in window.nutrition_label.text()
+        assert "橘子" in window.nutrition_label.text() and "140%" in window.nutrition_label.text()
         assert window.activity_label.text()
         assert not window.home_sprite.pixmap().isNull()
         window.tabs.setCurrentWidget(window.visit_page)
         assert window.join_button.isVisible() and window.nutrition_label.isVisible()
         assert not window.service_input.isVisible()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch):
+    from neko_api.model import need
+    from neko_api.store import Store
+    from neko_visit import desktop
+    from neko_visit.crypto import Invitation
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
+    monkeypatch.setattr(desktop.NetworkRunner, "start", lambda *_: None)
+    with Store().edit() as cat:
+        cat.belly = 1.4 * need(cat.w)
+
+    def show_frame(window):
+        window.render_future.result(timeout=120)
+        window._update_local()
+
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        window.show()
+        show_frame(window)
+        assert window.home_sprite.isVisible() and window.overlay.local is not None
+        window._start_connection(Invitation.create(), "owner", "wss://visit.example.org/visit")
+        window._on_event({"type": "active"})
+        window._on_event({"type": "ready"})
+        network = window.network
+        window.feed_button.click()
+        assert window.home_sprite.isHidden() and window.overlay.local is None
+        assert network.stop_requested and window.role is None
+        show_frame(window)
+        assert window.local_image is None and window.overlay.local_bowl is None
+        assert window.home_bowl.isHidden() and "死亡" in window.nutrition_label.text()
+        assert window.rebirth_button.isVisible() and not window.feed_button.isEnabled()
+    finally:
+        window.close()
+        app.processEvents()
+
+    window = desktop.VisitWindow()
+    try:
+        window.show()
+        show_frame(window)
+        assert window.home_sprite.isHidden() and window.rebirth_button.isVisible()
+        window.rebirth_button.click()
+        show_frame(window)
+        assert window.home_sprite.isVisible() and window.overlay.local is not None
+        assert window.rebirth_button.isHidden() and window.feed_button.isEnabled()
+        assert not Store().load().dead
     finally:
         window.close()
         app.processEvents()

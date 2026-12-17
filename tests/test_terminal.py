@@ -59,6 +59,21 @@ def test_interrupt_legacy_sleep_after_resize(tmp_path, monkeypatch):
     assert after.pose == before.pose
 
 
+def test_dead_cat_has_no_raster_or_portrait_until_rebirth(tmp_path, monkeypatch, capsys):
+    from neko_api import core
+
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    assert core.run({"op": "feed", "grams": 500})["cat"]["dead"]
+    assert main(["raster", "60"]) == 0
+    assert capsys.readouterr().out == ""
+    assert main(["portrait"]) == 0
+    assert capsys.readouterr().out.startswith("已死亡")
+    assert not core.run({"op": "rebirth"})["cat"]["dead"]
+    assert main(["raster", "60"]) == 0
+    assert capsys.readouterr().out.startswith("60 11\n")
+
+
 def test_shell_buffers_split_sequences_and_restores_primary_screen():
     display = Display(80, 23)
     assert display.process(b"hello\x1b[") == b"hello"
@@ -117,6 +132,7 @@ def test_fullscreen_feeding_updates_saved_belly(key, tmp_path, monkeypatch):
     pane = tmp_path / "pane-term.json"
     start = 1700000000
     monkeypatch.setenv("NEKO_NOW", str(start))
+    output = []
 
     def inputs():
         yield key
@@ -127,7 +143,9 @@ def test_fullscreen_feeding_updates_saved_belly(key, tmp_path, monkeypatch):
         assert run({"op": "status"})["cat"]["fed_today_kcal"] == 0
         monkeypatch.setenv("NEKO_NOW", str(end))
         yield b"x"
-        assert run({"op": "status"})["cat"]["fed_today_kcal"] == 38
+        fed = run({"op": "status"})["cat"]
+        assert fed["fed_today_kcal"] == 38
+        assert f"肚子{round(fed['belly_pct'])}%" in output[-1]
         monkeypatch.setenv("NEKO_NOW", str(start + script.t))
         yield b"x"
         yield b"q"
@@ -137,7 +155,7 @@ def test_fullscreen_feeding_updates_saved_belly(key, tmp_path, monkeypatch):
     monkeypatch.setattr(terminal.os, "read", lambda fd, size: next(keys))
     monkeypatch.setattr(terminal.select, "select", lambda *args: ([0], [], []))
     monkeypatch.setattr(terminal, "raw_terminal", nullcontext)
-    monkeypatch.setattr(terminal, "emit", lambda text: None)
+    monkeypatch.setattr(terminal, "emit", output.append)
     monkeypatch.setattr(terminal, "scene", lambda *args: [])
 
     terminal.fullscreen(before["name"], pane)

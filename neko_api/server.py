@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import __version__, core
-from .model import FOODS, IDEAL, Cat, need, simulate
+from .model import FOODS, IDEAL, Cat, CatDeadError, need, simulate
 from .store import StateReadError, Store
 
 # ───────── 回傳格式 ─────────
@@ -24,6 +24,7 @@ from .store import StateReadError, Store
 
 class CatStatus(BaseModel):
     name: str
+    dead: bool
     weight_kg: float = Field(description="體重")
     ideal_kg: float = Field(description="理想體重")
     bcs: int = Field(description="體態分數 1–9，5 是理想")
@@ -31,7 +32,7 @@ class CatStatus(BaseModel):
     belly_kcal: float = Field(description="肚子裡還有多少 kcal")
     belly_pct: float = Field(description="肚子飽到幾 %（相對一天份）")
     joy: float = Field(description="心情 0–100")
-    mood: str = Field(description="starving / hungry / full / bored / happy / ok")
+    mood: str = Field(description="starving / hungry / full / bored / happy / ok / dead")
     face: str
     fed_today_kcal: float
     age_days: float = Field(description="領養幾天了")
@@ -92,6 +93,7 @@ class SimPoint(BaseModel):
     w: float
     bcs: int
     need: float
+    dead: bool
 
 
 class Nutrition(BaseModel):
@@ -120,6 +122,10 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.exception_handler(StateReadError)
     async def state_read_error(_request, exc: StateReadError):
         return JSONResponse(status_code=500, content={"detail": str(exc)})
+
+    @app.exception_handler(CatDeadError)
+    async def cat_dead_error(_request, exc: CatDeadError):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     @app.get("/cat", response_model=CatStatus, tags=["cat"], summary="貓現在的狀態")
     def get_cat():
@@ -174,6 +180,11 @@ def create_app(store: Store | None = None) -> FastAPI:
             msg = c.advance(req.hours)
             return ActionResult(message=msg, cat=status(c))
 
+    @app.post("/cat/rebirth", response_model=ActionResult, tags=["actions"], summary="讓貓咪重生")
+    def rebirth():
+        with st.edit() as c:
+            return ActionResult(message=c.rebirth(), cat=status(c))
+
     @app.post(
         "/cat/adopt",
         response_model=ActionResult,
@@ -185,6 +196,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         if not req.confirm:
             raise HTTPException(400, "要帶 confirm: true，目前這隻貓會離開")
         with st.edit() as c:
+            c.require_alive()
             new = Cat.new(req.name)
             c.__dict__.update(new.__dict__)
             return ActionResult(message=f"領養了 {c.name}。", cat=status(c))

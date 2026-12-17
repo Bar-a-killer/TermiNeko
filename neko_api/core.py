@@ -10,10 +10,11 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from .model import FACTOR, FOODS, IDEAL, Cat, Mood, need
+from .model import FACTOR, FOODS, IDEAL, Cat, CatDeadError, Mood, need
 from .store import StateReadError, Store
 
 BODY = ["", "過瘦", "過瘦", "偏瘦", "理想", "理想", "過重", "過重", "肥胖", "肥胖"]  # BCS 1–9 的說法
+DEAD_LINE_PREFIX = "已死亡 "
 
 
 class OpError(ValueError):
@@ -26,17 +27,18 @@ def status(c: Cat, now: float | None = None) -> dict[str, Any]:
     nd = need(c.w)
     return {
         "name": c.name,
+        "dead": c.dead,
         "weight_kg": round(c.w, 3),
         "ideal_kg": IDEAL,
         "bcs": c.bcs(),
         "need_kcal": round(nd, 1),
         "belly_kcal": round(c.belly, 1),
-        "belly_pct": round(c.belly / nd * 100, 1),
+        "belly_pct": 150.0 if c.dead else min(149.9, round(c.belly / nd * 100, 1)),
         "joy": round(c.joy, 1),
         "mood": c.mood().value,
         "face": c.face(),
         "fed_today_kcal": round(c.fed_today, 1),
-        "age_days": round((n - c.born) / 86400, 2),
+        "age_days": round(((c.t if c.dead else n) - c.born) / 86400, 2),
         "bowl_g": round(c.bowl_g, 1),
         # 給人看的說明（API、外掛顯示用）
         "body": BODY[c.bcs()],
@@ -49,9 +51,11 @@ def status(c: Cat, now: float | None = None) -> dict[str, Any]:
 
 def line(c: Cat) -> str:
     """一行狀態（tmux 狀態列用），例如 (^.^) 芝麻 3.99kg 肚子17%"""
+    if c.dead:
+        return f"{DEAD_LINE_PREFIX}{c.name} 肚子150%，等待重生"
     m = c.mood()
     face = "(>.<)!" if m == Mood.STARVING else f"({c.face()})"
-    return f"{face} {c.name} {c.w:.2f}kg 肚子{c.belly / need(c.w) * 100:.0f}%"
+    return f"{face} {c.name} {c.w:.2f}kg 肚子{min(149, round(c.belly / need(c.w) * 100))}%"
 
 
 def _num(req: dict, key: str, default: float | None = None, lo: float = 0.0, hi: float = 1e9) -> float:
@@ -97,14 +101,9 @@ def apply(c: Cat, req: dict, now: float | None = None) -> str | None:
     if op == "advance":
         return c.advance(_num(req, "hours", hi=24 * 30), now)
     if op == "rebirth":
-        new = Cat.new(c.name, now)
-        new.name = c.name
-        new.log = c.log
-        msg = f"{c.name} 重生了！"
-        new.note(msg, now)
-        c.__dict__.update(new.__dict__)
-        return msg
+        return c.rebirth(now)
     if op == "adopt":
+        c.require_alive()
         new = Cat.new(req.get("name") or None, now)
         c.__dict__.update(new.__dict__)
         return f"領養了 {c.name}。"
@@ -135,5 +134,5 @@ def run(req: dict, store: Store | None = None, now: float | None = None) -> dict
         with st.edit(now, read_only=op == "status") as c:
             msg = apply(c, req, now)
             return {"ok": True, "message": msg, "cat": status(c, now)}
-    except (OpError, StateReadError) as e:
+    except (OpError, CatDeadError, StateReadError) as e:
         return {"ok": False, "error": str(e)}

@@ -37,17 +37,22 @@ def test_weight_has_floor():
     assert "鄰居" in c.log[-1][1]
 
 
-def test_overeating_becomes_weight():
+@pytest.mark.parametrize("extra", [0, 700])
+def test_eating_at_or_above_capacity_causes_death(extra):
     c = cat(belly=0.0)
-    kcal = need(IDEAL) * 1.5 + 700
-    extra = c.eat(kcal)
-    assert extra > 0
-    assert c.w == pytest.approx(IDEAL + extra / KCAL_PER_KG)
-    assert c.belly == pytest.approx(need(c.w) * 1.5)
-    assert c.belly + extra == pytest.approx(kcal)
+    capacity = need(IDEAL) * 1.5
+    c.eat(capacity - 1, NOW)
+    assert not c.dead
+    c.eat(1 + extra, NOW)
+    assert c.dead and c.mood() is Mood.DEAD
+    assert c.w == IDEAL and c.belly == capacity and c.fed_today == capacity
+    assert "死亡" in c.log[-1][1]
+    saved = c.to_dict()
+    c.tick(NOW + 86400)
+    assert c.to_dict() == saved
 
 
-@pytest.mark.parametrize("satiety", [1.0, 1.25, 1.49, 1.5])
+@pytest.mark.parametrize("satiety", [1.0, 1.25, 1.49])
 def test_time_turns_surplus_satiety_into_weight(satiety):
     daily_need = need(IDEAL)
     c = cat(belly=daily_need * satiety)

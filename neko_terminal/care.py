@@ -6,7 +6,7 @@ import shlex
 import subprocess
 import time
 
-from neko_api.core import run
+from neko_api.core import DEAD_LINE_PREFIX, run
 from neko_api.store import default_path
 
 from .animation import act
@@ -46,7 +46,8 @@ def name():
 
 def feed(food, path):
     result = request("feed", food)
-    act("eat", 60, 1, result["cat"]["name"], path)
+    if not result["cat"].get("dead"):
+        act("eat", 60, 1, result["cat"]["name"], path)
     return result["message"]
 
 
@@ -60,6 +61,7 @@ class StatusLine:
     def __init__(self):
         self.text = ""
         self.error = ""
+        self.dead = False
         self.checked = -float("inf")
         self.saved = None
 
@@ -74,10 +76,12 @@ class StatusLine:
             stamp = None
         if stamp != self.saved or time.monotonic() - self.checked >= 30:
             try:
-                line = request("line")["message"]
-                self.text = line
+                result = request("line")
+                self.text = result["message"]
+                # 外部 neko-core 的 line 指令回傳純文字。
+                self.dead = result.get("cat", {}).get("dead", self.text.startswith(DEAD_LINE_PREFIX))
                 self.error = ""
-                self.saved = path.stat().st_mtime_ns if path.exists() else None
+                self.saved = stamp
             except (ValueError, OSError) as exc:
                 self.error = self.text = str(exc)
                 self.saved = stamp

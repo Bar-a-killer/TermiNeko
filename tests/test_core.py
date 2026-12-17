@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from neko_api import cli, core
-from neko_api.model import FOODS, KCAL_PER_KG, Cat, need
+from neko_api.model import FOODS, Cat, need
 from neko_api.store import Store
 
 NOW = 1_800_000_000.0
@@ -43,22 +43,18 @@ def test_eat_from_bowl_bite_by_bite_matches_eating_at_once():
     done = [m for m in msgs if m]
     assert done == ["一口一口 吃了 40 克（40 kcal）"]
     assert a.log[-1][1] == "吃了 40 克（40 kcal）"
-    assert a.meal_g == a.meal_kcal == a.meal_extra == 0
+    assert a.meal_g == a.meal_kcal == 0
 
 
 def test_eat_from_bowl_overfull_meal():
     c = Cat.new("測試", now=NOW)
-    c.belly = need(c.w) * 1.5  # 肚子已達容量上限
-    c.joy = 50
+    c.belly = need(c.w) * 1.5 - 12
     c.put_in_bowl(FOODS["dry"], 20)
-    msg = None
-    while msg is None:
-        msg = c.eat_from_bowl(5, NOW)
-    assert "吃太撐" in msg
-    assert c.joy == 45
-    assert c.w > 4.0
-    assert c.belly == pytest.approx(need(c.w) * 1.5)
-    assert c.belly + (c.w - 4.0) * KCAL_PER_KG == pytest.approx(need(4.0) * 1.5 + 76)
+    assert c.eat_from_bowl(2, NOW) is None and not c.dead
+    assert "死亡" in c.eat_from_bowl(2, NOW)
+    assert c.bowl_g == c.bowl_kcal == c.meal_g == c.meal_kcal == 0
+    assert c.finish_bowl(NOW) is None
+    assert len(c.log) == 2
 
 
 def test_eat_from_empty_bowl():
@@ -84,7 +80,7 @@ def test_meal_survives_save_and_load():
 # ───────── core.run ─────────
 
 
-def test_feed_increases_satiety_above_one_day_and_caps_at_150_percent(store):
+def test_fatal_feed_persists_until_explicit_rebirth(store):
     core.run({"op": "adopt"}, store, now=NOW)
     fed = core.run({"op": "feed", "food": "wet", "grams": 200}, store, now=NOW)
     assert 100 < fed["cat"]["belly_pct"] < 150
@@ -94,6 +90,29 @@ def test_feed_increases_satiety_above_one_day_and_caps_at_150_percent(store):
     assert capped["cat"]["belly_pct"] == 150
     status = core.run({"op": "line"}, store, now=NOW)
     assert "肚子150%" in status["message"]
+    assert capped["cat"]["dead"] and "死亡" in status["message"]
+    later = NOW + 3 * 86400
+    for op in ("feed", "pet", "play", "adopt", "advance"):
+        result = core.run({"op": op, "hours": 6}, store, now=later)
+        assert not result["ok"] and "重生" in result["error"]
+    assert core.run({"op": "status"}, Store(store.path), now=later)["cat"] == capped["cat"]
+    rebirth = core.run({"op": "rebirth"}, store, now=later)
+    reborn = rebirth["cat"]
+    assert not reborn["dead"] and reborn["belly_pct"] == 33.3
+    assert reborn["name"] == capped["cat"]["name"] and reborn["age_days"] == 0
+    logs = core.run({"op": "log"}, store, now=later)["log"]
+    assert [entry["message"] for entry in logs[-2:]] == [capped["message"], rebirth["message"]]
+    assert core.run({"op": "feed"}, store, now=later)["ok"]
+
+
+def test_old_save_at_capacity_stays_dead_after_time_passes(store):
+    old = Cat.new("小黑", NOW).to_dict()
+    del old["dead"]
+    old["belly"] = 1.5 * need(old["w"])
+    store.path.write_text(json.dumps(old), encoding="utf-8")
+    assert core.run({"op": "status"}, store, now=NOW + 86400)["cat"]["dead"]
+    assert json.loads(store.path.read_text(encoding="utf-8"))["dead"]
+    assert len(core.run({"op": "log"}, store, now=NOW + 86400)["log"]) == 2
 
 
 def test_status_fields(store):
