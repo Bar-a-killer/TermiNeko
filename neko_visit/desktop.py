@@ -618,7 +618,7 @@ class VisitWindow(QMainWindow):
             # 忽略操作前已在背景繪製的舊畫格。
             if self.render_future is not None:
                 self.render_future.cancel()
-            self.render_future = self.pool.submit(self._render_local, True)
+            self.render_future = self._submit_render(refresh=True)
         self.status_label.setText(result.get("message") or f"{name} 很高興。")
 
     def _set_dead(self, dead: bool) -> None:
@@ -640,7 +640,13 @@ class VisitWindow(QMainWindow):
         else:
             self.status_label.setText("貓咪重生了！")
 
-    def _render_local(self, refresh: bool = False) -> tuple[Image.Image | None, float, str, str, FoodBowl | None]:
+    def _submit_render(self, refresh: bool = False) -> Future:
+        density = 2 if self.overlay.cat_size_percent > 200 else 1
+        return self.pool.submit(self._render_local, density, refresh)
+
+    def _render_local(
+        self, density: int, refresh: bool = False
+    ) -> tuple[Image.Image | None, float, str, str, FoodBowl | None]:
         from .cat_image import FoodBowl, cat_sprite, desktop_frame_x
 
         if refresh or time.monotonic() >= self.next_nutrition_check:
@@ -660,7 +666,7 @@ class VisitWindow(QMainWindow):
             bowl = FoodBowl(anchor, (frame.bowl[0] - meal.x) * 2, frame.bowl[1])
         x = desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
         return (
-            cat_sprite(frame, SPRITE_WIDTH * 2, SPRITE_HEIGHT * 2, scale=4),
+            cat_sprite(frame, SPRITE_WIDTH * density, SPRITE_HEIGHT * density, scale=2 * density),
             x,
             frame.caption,
             self.nutrition.text,
@@ -669,7 +675,7 @@ class VisitWindow(QMainWindow):
 
     def _update_local(self) -> None:
         if self.render_future is None:
-            self.render_future = self.pool.submit(self._render_local)
+            self.render_future = self._submit_render()
             return
         if not self.render_future.done():
             return
@@ -716,12 +722,14 @@ class VisitWindow(QMainWindow):
                 and (self.cat_pending is None or self.cat_pending.done())
             ):
                 # Older hosts draw received sprites at their native dimensions.
-                wire_image = self.local_image.resize((SPRITE_WIDTH, SPRITE_HEIGHT), Image.Resampling.NEAREST)
+                wire_image = self.local_image
+                if wire_image.size != (SPRITE_WIDTH, SPRITE_HEIGHT):
+                    wire_image = wire_image.resize((SPRITE_WIDTH, SPRITE_HEIGHT), Image.Resampling.NEAREST)
                 message = {"type": "cat", "image": _encode_image(wire_image, "PNG"), "x": self.positions.local}
                 if bowl is not None:
                     message["bowl"] = [bowl.x, bowl.offset, bowl.level]
                 self.cat_pending = self.network.send(message)
-        self.render_future = self.pool.submit(self._render_local)
+        self.render_future = self._submit_render()
 
     def _capture(self, rect: tuple[int, int, int, int]) -> Image.Image:
         import mss

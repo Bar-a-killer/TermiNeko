@@ -126,7 +126,7 @@ def test_rejected_invitation_can_be_retried(monkeypatch):
     from neko_visit.crypto import Invitation
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self: None)
+    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self, density, refresh: None)
     monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
     monkeypatch.setattr(desktop.NetworkRunner, "start", lambda *_: None)
     app = desktop.QApplication.instance() or desktop.QApplication([])
@@ -155,7 +155,7 @@ def test_desktop_and_preview_frame_intervals(monkeypatch):
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
-    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self: None)
+    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self, density, refresh: None)
     app = desktop.QApplication.instance() or desktop.QApplication([])
     window = desktop.VisitWindow()
     try:
@@ -262,7 +262,7 @@ def test_developer_mode_settings_and_private_log(tmp_path, monkeypatch):
     settings = desktop.QSettings(str(tmp_path / "visit.ini"), desktop.QSettings.Format.IniFormat)
     settings.setValue("service_url", "wss://visit.example.org/visit")
     monkeypatch.setattr(desktop, "QSettings", lambda *_: settings)
-    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self: None)
+    monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self, density, refresh: None)
     starts = []
     monkeypatch.setattr(desktop.NetworkRunner, "start", lambda self, *args: starts.append(args))
     app = desktop.QApplication.instance() or desktop.QApplication([])
@@ -372,9 +372,11 @@ def test_desktop_size_slider_preserves_scale_with_higher_resolution(tmp_path, mo
     try:
         slider = window.findChild(desktop.QWidgetAction).defaultWidget().findChild(desktop.QSlider)
         assert slider.value() == 150
-        assert window._render_local()[0].size == (192, 128)
-        for value, percent in [(1, 50), (100, 100), (327, 327), (999, 500)]:
+        assert window._submit_render().result(timeout=120)[0].size == (96, 64)
+        for value, percent in [(1, 50), (200, 200), (201, 201), (999, 500), (200, 200)]:
             slider.setValue(value)
+            expected_size = (96, 64) if percent <= 200 else (192, 128)
+            assert window._submit_render().result(timeout=120)[0].size == expected_size
             rect = window.overlay.sprite_rect(0.5)
             assert (rect.width(), rect.height()) == (round(96 * percent / 100), round(64 * percent / 100))
             assert rect.bottom() == window.overlay.height() - 1
