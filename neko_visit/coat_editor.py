@@ -1,14 +1,13 @@
-"""Sample a local photo and preview the coat on the articulated desktop cat."""
+"""Preview and customize fur templates for the desktop cat."""
 
 from dataclasses import replace
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QImageReader, QPixmap
+from PySide6.QtCore import QSignalBlocker, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox,
+    QColorDialog,
     QComboBox,
     QDialog,
-    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -19,71 +18,60 @@ from PySide6.QtWidgets import (
 )
 
 from neko_terminal.animation import Frame
-from neko_terminal.appearance import Coat, save_coat
+from neko_terminal.appearance import PRESETS, Coat, Pattern, save_coat
 from neko_terminal.poses import STAND
 
 from .cat_image import cat_sprite
 
 
-class PhotoSample(QLabel):
-    sampled = Signal(int)
-
-    def __init__(self):
-        super().__init__("先匯入照片，再點選貓咪的毛色")
-        self.setFixedSize(300, 220)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setStyleSheet("background: #242424; color: white")
-        self.photo = None
-
-    def set_photo(self, image):
-        self.photo = image.scaled(
-            self.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-        )
-        self.setPixmap(QPixmap.fromImage(self.photo))
-        self.setCursor(Qt.CursorShape.CrossCursor)
-
-    def mousePressEvent(self, event):
-        if self.photo is None or event.button() != Qt.MouseButton.LeftButton:
-            return
-        area = self.style().itemPixmapRect(self.contentsRect(), self.alignment(), self.pixmap())
-        point = event.position().toPoint()
-        if area.contains(point):
-            color = self.photo.pixelColor(point - area.topLeft())
-            if color.alpha() > 0:
-                self.sampled.emit(color.rgb() & 0xFFFFFF)
+def preview_pixmap(coat):
+    frame = Frame(STAND, STAND, "Stand", 0, 1, "Still", "")
+    image = cat_sprite(frame, coat=coat)
+    return QPixmap.fromImage(image.crop(image.getbbox()).toqimage())
 
 
 class CoatEditor(QDialog):
     def __init__(self, parent, coat):
         super().__init__(parent)
         self.coat = coat or Coat()
-        self.setWindowTitle("從照片設定貓咪外觀")
+        self.setWindowTitle("自訂貓咪外觀")
         layout = QVBoxLayout(self)
         columns = QHBoxLayout()
         layout.addLayout(columns)
-        photo_layout = QVBoxLayout()
-        columns.addLayout(photo_layout)
-        choose = QPushButton("匯入貓咪照片…")
-        choose.clicked.connect(self.open_photo)
-        photo_layout.addWidget(choose)
-        self.photo = PhotoSample()
-        self.photo.sampled.connect(self.sample)
-        photo_layout.addWidget(self.photo)
-        self.target = QComboBox()
-        self.target.addItems(["主要毛色", "斑紋色"])
-        photo_layout.addWidget(QLabel("點選照片以設定"))
-        photo_layout.addWidget(self.target)
-
-        model = QFormLayout()
-        columns.addLayout(model)
         self.preview = QLabel()
+        self.preview.setFixedSize(248, 180)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setStyleSheet("background: #292833")
-        model.addRow(self.preview)
-        self.stripes = QCheckBox("顯示虎斑")
-        self.stripes.setChecked(self.coat.stripes)
-        self.stripes.toggled.connect(lambda on: self.change(stripes=on))
-        model.addRow(self.stripes)
+        self.preview.setStyleSheet("background: #34313b; border-radius: 8px")
+        columns.addWidget(self.preview)
+        form = QFormLayout()
+        columns.addLayout(form)
+        self.presets = QComboBox()
+        self.presets.setIconSize(QSize(54, 30))
+        self.presets.addItem("自訂")
+        for name, preset in PRESETS.items():
+            self.presets.addItem(QIcon(preview_pixmap(preset)), name)
+        self.presets.currentTextChanged.connect(self.use_preset)
+        form.addRow("花色模板", self.presets)
+
+        self.pattern = QComboBox()
+        for pattern, name in (
+            (Pattern.SOLID, "純色"),
+            (Pattern.TABBY, "虎斑條紋"),
+            (Pattern.SPOTS, "斑點"),
+            (Pattern.PATCHES, "大片拼色"),
+            (Pattern.POINTS, "重點色"),
+        ):
+            self.pattern.addItem(name, int(pattern))
+        self.pattern.currentIndexChanged.connect(lambda: self.change(pattern=Pattern(self.pattern.currentData())))
+        form.addRow("花紋樣式", self.pattern)
+        self.colors = {}
+        for field, label in (("main", "主要毛色"), ("stripe", "花紋色")):
+            button = QPushButton()
+            button.clicked.connect(lambda checked=False, key=field, title=label: self.pick_color(key, title))
+            self.colors[field] = button
+            form.addRow(label, button)
+
+        self.markings = {}
         for field, label in (
             ("chest", "白胸範圍"),
             ("front", "前腳白襪高度"),
@@ -92,10 +80,10 @@ class CoatEditor(QDialog):
         ):
             slider = QSlider(Qt.Orientation.Horizontal)
             slider.setRange(0, 100)
-            slider.setValue(getattr(self.coat, field))
             slider.setAccessibleName(label)
             slider.valueChanged.connect(lambda value, key=field: self.change(**{key: value}))
-            model.addRow(label, slider)
+            self.markings[field] = slider
+            form.addRow(label, slider)
 
         buttons = QHBoxLayout()
         layout.addLayout(buttons)
@@ -108,41 +96,37 @@ class CoatEditor(QDialog):
         buttons.addWidget(apply)
         self.refresh()
 
-    def open_photo(self):
-        path, _ = QFileDialog.getOpenFileName(self, "匯入貓咪照片", "", "照片 (*.jpg *.jpeg *.png *.bmp);;所有檔案 (*)")
-        if not path:
-            return
-        reader = QImageReader(path)
-        reader.setAutoTransform(True)
-        image = reader.read()
-        if image.isNull():
-            QMessageBox.warning(self, "無法讀取照片", reader.errorString())
-            return
-        image.setDevicePixelRatio(1)
-        self.photo.set_photo(image)
+    def use_preset(self, name):
+        if name in PRESETS:
+            self.coat = PRESETS[name]
+        self.refresh()
 
-    def sample(self, rgb):
-        if self.target.currentIndex() == 0:
-            self.change(main=rgb)
-            self.target.setCurrentIndex(1)
-        else:
-            self.change(stripe=rgb, stripes=True)
-            self.stripes.setChecked(True)
+    def pick_color(self, field, title):
+        color = QColorDialog.getColor(QColor.fromRgb(getattr(self.coat, field)), self, title)
+        if color.isValid():
+            self.change(**{field: color.rgb() & 0xFFFFFF})
 
     def change(self, **values):
         self.coat = replace(self.coat, **values)
         self.refresh()
 
     def refresh(self):
-        for index, (label, color) in enumerate((("主要毛色", self.coat.main), ("斑紋色", self.coat.stripe))):
-            swatch = QPixmap(18, 18)
+        name = next((name for name, preset in PRESETS.items() if preset == self.coat), "自訂")
+        with QSignalBlocker(self.presets):
+            self.presets.setCurrentText(name)
+        with QSignalBlocker(self.pattern):
+            self.pattern.setCurrentIndex(self.pattern.findData(int(self.coat.pattern)))
+        for field, slider in self.markings.items():
+            with QSignalBlocker(slider):
+                slider.setValue(getattr(self.coat, field))
+        for field, button in self.colors.items():
+            color = getattr(self.coat, field)
+            swatch = QPixmap(20, 20)
             swatch.fill(QColor.fromRgb(color))
-            self.target.setItemIcon(index, swatch)
-            self.target.setItemText(index, f"{label}  #{color:06X}")
-        frame = Frame(STAND, STAND, "Stand", 0, 1, "Still", "")
-        image = cat_sprite(frame, coat=self.coat)
-        pixmap = QPixmap.fromImage(image.toqimage())
-        self.preview.setPixmap(pixmap.scaled(192, 128))
+            button.setIcon(QIcon(swatch))
+            button.setText(f"#{color:06X}")
+        self.colors["stripe"].setEnabled(self.coat.pattern != Pattern.SOLID)
+        self.preview.setPixmap(preview_pixmap(self.coat).scaled(224, 156, Qt.AspectRatioMode.KeepAspectRatio))
 
     def apply_coat(self):
         try:

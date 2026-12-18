@@ -5,6 +5,7 @@ from math import ceil, copysign, cos, floor, pi, sin, sqrt
 import numpy as np
 from numba import njit
 
+from .appearance import Pattern
 from .geometry import BODY, EAR, HEAD, LEG, MUZZLE, NECK, TAIL
 
 
@@ -60,7 +61,7 @@ def normal(parts, x, y, z):
 
 
 @njit(cache=True)
-def face_material(x, y, z, part, eye, mouth, k, custom, stripes):
+def face_material(x, y, z, part, eye, mouth, k, custom, pattern):
     fine = k >= 1.9
     if fine and part == HEAD:
         length = max(1e-9, sqrt(x * x + y * y + (z / 1.12) ** 2))
@@ -108,7 +109,11 @@ def face_material(x, y, z, part, eye, mouth, k, custom, stripes):
         return ord("o") if y > 0 and x < 3.4 else ord("w")
     if not custom and x > 0.7 and y < -0.9:
         return ord("w")
-    if stripes and y > 1.6 and x > -1.5 and ((z * 1.4 + 10) / 1.2) % 1 < 0.4 and abs(z) < 1.8:
+    if pattern == Pattern.POINTS.value and (part == MUZZLE or (x > 0.7 and (y + 0.2) ** 2 + (abs(z) - 0.7) ** 2 < 6)):
+        return ord("d")
+    if pattern == Pattern.PATCHES.value and z + 0.5 * y > 0.8 and x < 2.3:
+        return ord("d")
+    if pattern == Pattern.TABBY.value and y > 1.6 and x > -1.5 and ((z * 1.4 + 10) / 1.2) % 1 < 0.4 and abs(z) < 1.8:
         return ord("d")
     return ord("o")
 
@@ -127,13 +132,22 @@ def material(p, q, x, y, z, k, markings):
         u = min(1.0, max(0.0, along / length))
         offset = -(x - ax) * dy + (y - ay) * dx
         if custom:
-            stripes, chest, _, _, _ = markings
+            pattern, chest, _, _, _ = markings
             radius = p[2] + (p[5] - p[2]) * u if q.part == BODY else 2.1
             n = offset / radius
             if chest > 0 and n < chest - 0.5 and (q.part == NECK or u > 1 - 0.72 * chest):
                 return ord("w")
-            if stripes and q.part == BODY and n > -0.3 and 0.08 < u < 0.85 and (along / 2.4) % 1 < 0.38:
-                return ord("d")
+            if q.part == BODY:
+                if pattern == Pattern.TABBY.value and n > -0.3 and 0.08 < u < 0.85 and (along / 2.4) % 1 < 0.38:
+                    return ord("d")
+                if pattern == Pattern.SPOTS.value:
+                    row = floor((n + 1) * 2)
+                    du = ((u * 3 + 0.5 * row) % 1 - 0.5) / 0.33
+                    dv = (((n + 1) * 2) % 1 - 0.5) / 0.42
+                    if du * du + dv * dv < 1:
+                        return ord("d")
+                if pattern == Pattern.PATCHES.value and cos(9 * u + 1.4 * n) + sin(3 * n + z / radius) > 0.35:
+                    return ord("d")
             return ord("o")
         if q.part == NECK:
             return ord("w") if offset < -0.5 else ord("o")
@@ -146,14 +160,19 @@ def material(p, q, x, y, z, k, markings):
         if custom:
             height = markings[2] if q.front else markings[3]
             distance = (x - q.paw_x) ** 2 + (y - q.paw_y) ** 2
-            return ord("w") if height > 0 and distance < (0.7 + 4.5 * height) ** 2 else ord("o")
+            if height > 0 and distance < (0.7 + 4.5 * height) ** 2:
+                return ord("w")
+            return ord("d") if markings[0] == Pattern.POINTS.value and distance < 7 else ord("o")
         if (x - q.paw_x) ** 2 + (y - q.paw_y) ** 2 < 1.4**2:
             return ord("w")
     elif q.part == TAIL:
         if custom:
             if markings[4] > 0 and q.side + 0.125 > 1 - markings[4]:
                 return ord("w")
-            return ord("d") if markings[0] and (q.side * 7) % 1 < 0.32 else ord("o")
+            if markings[0] == Pattern.POINTS.value or (markings[0] == Pattern.PATCHES.value and q.side > 0.35):
+                return ord("d")
+            ringed = markings[0] == Pattern.TABBY.value or markings[0] == Pattern.SPOTS.value
+            return ord("d") if ringed and (q.side * 7) % 1 < 0.32 else ord("o")
         if q.side > 0.8 or (q.side * 7) % 1 < 0.32:
             return ord("d")
     else:
@@ -161,7 +180,8 @@ def material(p, q, x, y, z, k, markings):
         dx, dy = (x - p[6]) / hk, (y - p[7]) / hk
         xx, yy, zz = dx * cos(p[9]) + dy * sin(p[9]), -dx * sin(p[9]) + dy * cos(p[9]), z / hk
         if q.part != EAR:
-            return face_material(xx, yy, zz, q.part, p[24], p[25], k, custom, not custom or markings[0] > 0)
+            pattern = markings[0] if custom else Pattern.TABBY.value
+            return face_material(xx, yy, zz, q.part, p[24], p[25], k, custom, pattern)
         ex, ey, ez = xx - 0.75, yy - 2.4, zz - q.side * 1.55
         u = min(1.0, max(0.0, (ex * 0.25 + ey * 2.9 + ez * q.side * 0.45) / (0.25**2 + 2.9**2 + 0.45**2)))
         radius = 1.15 + (0.18 - 1.15) * u
@@ -171,6 +191,8 @@ def material(p, q, x, y, z, k, markings):
             and (ey - 2.9 * u) ** 2 + (ez - q.side * 0.45 * u) ** 2 < (radius * 0.6) ** 2
         ):
             return ord("p")
+        if custom and markings[0] == Pattern.POINTS.value:
+            return ord("d")
     return ord("o")
 
 

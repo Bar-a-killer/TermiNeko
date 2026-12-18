@@ -338,7 +338,7 @@ class VisitWindow(QMainWindow):
         self.rebirth_button.hide()
         controls.addWidget(self.rebirth_button)
 
-        appearance = QPushButton("從照片設定外觀")
+        appearance = QPushButton("自訂外觀")
         appearance.clicked.connect(self._edit_coat)
         controls.addWidget(appearance)
         home_layout.addLayout(controls)

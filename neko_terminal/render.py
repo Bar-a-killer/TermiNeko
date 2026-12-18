@@ -24,7 +24,7 @@ def render(pose, w, h, scale, x, facing, lift=0.0, twist=0.0, coat=None):
         float(lift),
         float(twist),
         np.array(
-            [] if coat is None else [coat.stripes, coat.chest / 100, coat.front / 100, coat.rear / 100, coat.tip / 100],
+            [] if coat is None else [coat.pattern, coat.chest / 100, coat.front / 100, coat.rear / 100, coat.tip / 100],
             dtype=float,
         ),
     )
