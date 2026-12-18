@@ -3,6 +3,8 @@
 import base64
 import hashlib
 import json
+import shlex
+import sys
 from concurrent.futures import Future
 from contextlib import nullcontext
 from os import terminal_size
@@ -164,6 +166,54 @@ def test_fullscreen_feeding_updates_saved_belly(key, tmp_path, monkeypatch):
     assert after["belly_pct"] > before["belly_pct"]
     assert after["fed_today_kcal"] == 38
     assert json.loads(pane.read_text())["act"] == "eat"
+
+
+@pytest.mark.parametrize("external_core", [False, True])
+def test_fullscreen_status_toggle_during_meal(external_core, tmp_path, monkeypatch):
+    from neko_api.core import run
+
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    if external_core:
+        monkeypatch.setenv("NEKO_CORE", shlex.join([sys.executable, "-m", "neko_api.cli"]))
+    else:
+        monkeypatch.delenv("NEKO_CORE", raising=False)
+    monkeypatch.setenv("NEKO_NOW", "1700000000")
+    cat = run({"op": "status"})["cat"]
+    pane = tmp_path / "pane-term.json"
+    screen = pyte.Screen(40, 8)
+
+    def inputs():
+        assert "s狀態" in screen.display[-1]
+        yield b"e"
+        meal = read_pane(pane, 40)
+        yield b"s"
+        assert cat["name"] in screen.display[0]
+        assert any("飢餓度    不餓" in row for row in screen.display)
+        assert any(f"飽食度    {cat['belly_pct']:g}%" in row for row in screen.display)
+        assert "s 返回動畫" in screen.display[-1]
+        monkeypatch.setenv("NEKO_NOW", str(meal.start + meal.script.marks["eat1"]))
+        yield b"p"
+        fed = run({"op": "status"})["cat"]
+        assert fed["fed_today_kcal"] == 38
+        assert any(f"飽食度    {fed['belly_pct']:g}%" in row for row in screen.display)
+        yield b"s"
+        assert "s狀態" in screen.display[-1]
+        assert not any(row.strip() for row in screen.display[:-1])
+        run({"op": "feed", "grams": 500})
+        yield b"s"
+        assert any("已死亡，等待重生" in row for row in screen.display)
+        assert not any("飢餓度" in row for row in screen.display)
+        yield b"q"
+
+    keys = inputs()
+    read = terminal.os.read
+    monkeypatch.setattr(terminal.os, "get_terminal_size", lambda fd: terminal_size((40, 8)))
+    monkeypatch.setattr(terminal.os, "read", lambda fd, size: next(keys) if fd == 0 else read(fd, size))
+    monkeypatch.setattr(terminal.select, "select", lambda *args: ([0], [], []))
+    monkeypatch.setattr(terminal, "raw_terminal", nullcontext)
+    monkeypatch.setattr(terminal, "emit", pyte.Stream(screen).feed)
+    monkeypatch.setattr(terminal, "scene", lambda *args: [])
+    terminal.fullscreen(cat["name"], pane)
 
 
 def test_fullscreen_narrow_pane_redraw_stays_on_first_row(monkeypatch):

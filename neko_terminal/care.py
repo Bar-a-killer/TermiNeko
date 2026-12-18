@@ -16,7 +16,7 @@ def request(op, *args):
     override = os.environ.get("NEKO_CORE")
     if override:
         command = [override] if os.path.isfile(override) else shlex.split(override)
-        timeout = 5 if op in ("feed", "line") else None
+        timeout = 5 if op in ("feed", "line", "status") else None
         try:
             result = subprocess.run([*command, op, *args], capture_output=True, text=True, check=False, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
@@ -61,6 +61,8 @@ class StatusLine:
     def __init__(self):
         self.text = ""
         self.error = ""
+        self.cat = {}
+        self.op = None
         self.dead = False
         self.checked = -float("inf")
         self.saved = None
@@ -68,22 +70,25 @@ class StatusLine:
     def invalidate(self):
         self.checked = -float("inf")
 
-    def get(self):
+    def get(self, *, details=False):
+        op = "status" if details else "line"
         path = default_path()
         try:
             stamp = path.stat().st_mtime_ns
         except FileNotFoundError:
             stamp = None
-        if stamp != self.saved or time.monotonic() - self.checked >= 30:
+        if op != self.op or stamp != self.saved or time.monotonic() - self.checked >= 30:
             try:
-                result = request("line")
-                self.text = result["message"]
+                result = request(op)
+                self.cat = result.get("cat", {})
+                self.text = result.get("message") or ""
                 # 外部 neko-core 的 line 指令回傳純文字。
-                self.dead = result.get("cat", {}).get("dead", self.text.startswith(DEAD_LINE_PREFIX))
+                self.dead = self.cat.get("dead", self.text.startswith(DEAD_LINE_PREFIX))
                 self.error = ""
-                self.saved = stamp
             except (ValueError, OSError) as exc:
+                self.cat = {}
                 self.error = self.text = str(exc)
-                self.saved = stamp
+            self.op = op
+            self.saved = stamp
             self.checked = time.monotonic()
         return self.text
