@@ -92,6 +92,8 @@ class Cat:
     meal_g: float = 0.0
     meal_kcal: float = 0.0
     dead: bool = False
+    hunger_rate: int = 50  # 0–100，每次重生重新抽取，50 為原本的消耗速度
+    appetite: int = 50  # 1–100，50 點時每口食物增加原本的飽食度
 
     # ───────── 建立與存讀 ─────────
 
@@ -148,6 +150,8 @@ class Cat:
             meal_g=max(f("meal_g", 0.0), 0.0),
             meal_kcal=max(f("meal_kcal", 0.0), 0.0),
             dead=d.get("dead") is True,
+            hunger_rate=int(min(max(f("hunger_rate", 50), 0), 100)),
+            appetite=int(min(max(f("appetite", 50), 1), 100)),
         )
         if not cat.dead and cat.belly >= BELLY_CAPACITY * need(cat.w):
             cat._die(cat.t)
@@ -168,10 +172,20 @@ class Cat:
             "meal_g": self.meal_g,
             "meal_kcal": self.meal_kcal,
             "dead": self.dead,
+            "hunger_rate": self.hunger_rate,
+            "appetite": self.appetite,
             "log": [list(e) for e in self.log[-LOG_LIMIT:]],
         }
 
     # ───────── 規則 ─────────
+
+    @property
+    def burn_multiplier(self) -> float:
+        return (50 + self.hunger_rate) / 100
+
+    @property
+    def satiety_multiplier(self) -> float:
+        return (150 - self.appetite) / 100
 
     def note(self, msg: str, now: float | None = None) -> None:
         self.log.append((stamp(time.time() if now is None else now), msg))
@@ -187,7 +201,7 @@ class Cat:
             self.fed_today = 0.0
         days = dt / 86400.0
         daily_need = need(self.w)
-        burned = daily_need * days
+        burned = daily_need * self.burn_multiplier * days
         surplus = self.belly - daily_need
         if surplus > 0.0 and burned > 0.0:
             # 過飽期間，消耗與儲存熱量的速率相同。
@@ -231,9 +245,10 @@ class Cat:
         """吃到容量上限時死亡，回傳這一口超出容量的 kcal。"""
         self.require_alive()
         capacity = BELLY_CAPACITY * need(self.w)
-        consumed = min(kcal, max(capacity - self.belly, 0.0))
+        multiplier = self.satiety_multiplier
+        consumed = min(kcal, max(capacity - self.belly, 0.0) / multiplier)
         self.fed_today += consumed
-        self.belly += kcal
+        self.belly += kcal * multiplier
         if self.belly >= capacity:
             self._die(time.time() if now is None else now)
         return kcal - consumed
@@ -320,8 +335,10 @@ class Cat:
 
     def rebirth(self, now: float | None = None) -> str:
         new = Cat.new(self.name, now)
+        new.hunger_rate = random.randint(0, 100)
+        new.appetite = random.randint(1, 100)
         new.log = self.log
-        msg = f"{self.name} 重生了！"
+        msg = f"{self.name} 重生了！飢餓消耗度為 {new.hunger_rate} / 100，食慾為 {new.appetite} / 100。"
         new.note(msg, now)
         self.__dict__.update(new.__dict__)
         return msg

@@ -28,9 +28,11 @@ class CatStatus(BaseModel):
     weight_kg: float = Field(description="體重")
     ideal_kg: float = Field(description="理想體重")
     bcs: int = Field(description="體態分數 1–9，5 是理想")
-    need_kcal: float = Field(description="目前體重一天需要多少 kcal")
+    need_kcal: float = Field(description="目前體重一天消耗多少 kcal")
+    hunger_rate: int = Field(ge=0, le=100, description="飢餓消耗度，數值越高，飽食度下降越快")
+    appetite: int = Field(ge=1, le=100, description="食慾，數值越高，同一份食物增加的飽食度越少")
     belly_kcal: float = Field(description="肚子裡還有多少 kcal")
-    belly_pct: float = Field(description="肚子飽到幾 %（相對一天份）")
+    belly_pct: float = Field(description="飽食度百分比（以目前體重的基準每日熱量為 100%）")
     joy: float = Field(description="心情 0–100")
     mood: str = Field(description="starving / hungry / full / bored / happy / ok / dead")
     face: str

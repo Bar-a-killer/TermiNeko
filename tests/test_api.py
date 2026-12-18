@@ -30,6 +30,8 @@ def test_reads_existing_rust_state(tmp_path):
     c = TestClient(create_app(Store(tmp_path / "state.json")))
     body = c.get("/cat").json()
     assert body["name"] == "芝麻"
+    assert body["hunger_rate"] == 50
+    assert body["appetite"] == 50
     assert body["weight_kg"] == pytest.approx(4.2, abs=0.01)
 
 
@@ -59,7 +61,13 @@ def test_fatal_feed_requires_rebirth(client):
     assert client.get("/cat").json()["dead"]
     for op, body in (("feed", {}), ("play", {}), ("pet", {}), ("advance", {"hours": 1}), ("adopt", {"confirm": True})):
         assert client.post(f"/cat/{op}", json=body).status_code == 409
-    assert not client.post("/cat/rebirth").json()["cat"]["dead"]
+    reborn = client.post("/cat/rebirth").json()["cat"]
+    assert not reborn["dead"]
+    assert 0 <= reborn["hunger_rate"] <= 100
+    assert 1 <= reborn["appetite"] <= 100
+    current = client.get("/cat").json()
+    assert current["hunger_rate"] == reborn["hunger_rate"]
+    assert current["appetite"] == reborn["appetite"]
     assert client.post("/cat/pet").status_code == 200
 
 

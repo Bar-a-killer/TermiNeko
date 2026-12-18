@@ -189,6 +189,8 @@ def test_fullscreen_status_toggle_during_meal(external_core, tmp_path, monkeypat
         yield b"s"
         assert cat["name"] in screen.display[0]
         assert any("飢餓度    不餓" in row for row in screen.display)
+        assert any(f"飢餓消耗度  {cat['hunger_rate']} / 100" in row for row in screen.display)
+        assert any(f"食慾      {cat['appetite']} / 100" in row for row in screen.display)
         assert any(f"飽食度    {cat['belly_pct']:g}%" in row for row in screen.display)
         assert "s 返回動畫" in screen.display[-1]
         monkeypatch.setenv("NEKO_NOW", str(meal.start + meal.script.marks["eat1"]))

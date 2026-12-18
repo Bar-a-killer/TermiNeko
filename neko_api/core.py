@@ -25,13 +25,19 @@ def status(c: Cat, now: float | None = None) -> dict[str, Any]:
     """貓現在的狀態（畫面需要的都在這裡，終端機版不自己算）。"""
     n = time.time() if now is None else now
     nd = need(c.w)
+    daily_burn = nd * c.burn_multiplier
+    formula = f"70 × {c.w:.2f}^0.75 × {FACTOR:g}"
+    if c.burn_multiplier != 1:
+        formula += f" × {c.burn_multiplier:g}"
     return {
         "name": c.name,
         "dead": c.dead,
         "weight_kg": round(c.w, 3),
         "ideal_kg": IDEAL,
         "bcs": c.bcs(),
-        "need_kcal": round(nd, 1),
+        "need_kcal": round(daily_burn, 1),
+        "hunger_rate": c.hunger_rate,
+        "appetite": c.appetite,
         "belly_kcal": round(c.belly, 1),
         "belly_pct": 150.0 if c.dead else min(149.9, round(c.belly / nd * 100, 1)),
         "joy": round(c.joy, 1),
@@ -42,9 +48,9 @@ def status(c: Cat, now: float | None = None) -> dict[str, Any]:
         "bowl_g": round(c.bowl_g, 1),
         # 給人看的說明（API、外掛顯示用）
         "body": BODY[c.bcs()],
-        "belly_hours": round(c.belly / nd * 24, 1),
-        "need_dry_g": round(nd / FOODS["dry"].kcal_per_kg * 1000),
-        "need_formula": f"70 × {c.w:.2f}^0.75 × {FACTOR:g} = {nd:.0f} kcal",
+        "belly_hours": round(c.belly / daily_burn * 24, 1),
+        "need_dry_g": round(daily_burn / c.satiety_multiplier / FOODS["dry"].kcal_per_kg * 1000),
+        "need_formula": f"{formula} = {daily_burn:.0f} kcal",
         "last_log": f"{c.log[-1][0]}  {c.log[-1][1]}" if c.log else "",
     }
 

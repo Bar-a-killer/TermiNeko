@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from unittest.mock import call, patch
 
 import pytest
 
@@ -113,6 +114,38 @@ def test_old_save_at_capacity_stays_dead_after_time_passes(store):
     assert core.run({"op": "status"}, store, now=NOW + 86400)["cat"]["dead"]
     assert json.loads(store.path.read_text(encoding="utf-8"))["dead"]
     assert len(core.run({"op": "log"}, store, now=NOW + 86400)["log"]) == 2
+
+
+def test_rebirth_traits_control_burn_and_feeding_after_reload(store):
+    with patch("neko_api.model.random.randint", side_effect=[0, 100, 50, 1, 73, 50, 100, 73]) as roll:
+        for rate, multiplier, appetite, meal_gain in [
+            (0, 0.5, 100, 20),
+            (50, 1.0, 1, 59.6),
+            (73, 1.23, 50, 40),
+            (100, 1.5, 73, 30.8),
+        ]:
+            result = core.run({"op": "rebirth"}, store, now=NOW)
+            reborn = result["cat"]
+            assert reborn["hunger_rate"] == rate
+            assert reborn["appetite"] == appetite
+            assert f"食慾為 {appetite} / 100" in result["message"]
+            burn = need(reborn["weight_kg"]) * multiplier
+            assert reborn["need_kcal"] == round(burn, 1)
+            assert reborn["belly_hours"] == round(8 / multiplier, 1)
+            assert reborn["need_dry_g"] == round(burn / (meal_gain / 40) / 3.8)
+
+            # 重新開啟存檔後，自然過一小時再快轉一小時。
+            reopened = Store(store.path)
+            assert reopened.load().hunger_rate == rate
+            later = core.run({"op": "advance", "hours": 1}, reopened, now=NOW + 3600)["cat"]
+            assert later["hunger_rate"] == rate
+            assert later["appetite"] == appetite
+            belly = need(4.0) / 3 - burn * 2 / 24
+            assert later["belly_kcal"] == round(belly, 1)
+            fed = core.run({"op": "feed", "food": "wet", "grams": 40}, reopened, now=NOW + 3600)["cat"]
+            assert fed["belly_kcal"] == round(belly + meal_gain, 1)
+            assert fed["fed_today_kcal"] == 40
+        assert roll.call_args_list == [call(0, 100), call(1, 100)] * 4
 
 
 def test_status_fields(store):
