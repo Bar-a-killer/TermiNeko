@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 from PySide6.QtCore import QLockFile, QObject, QRect, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtGui import QActionGroup, QColor, QFont, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -451,6 +451,28 @@ class VisitWindow(QMainWindow):
             self.settings.setValue("desktop_cat_size", percent)
 
         slider.valueChanged.connect(change_size)
+
+        resolution_menu = menu.addMenu("貓咪繪製解析度")
+        resolutions = QActionGroup(resolution_menu)
+        stored_density = self.settings.value("desktop_cat_density")
+        if stored_density is None:
+            # Preserve the old automatic choice once, before the user changes the size.
+            self.cat_density = 2 if slider.value() > 200 else 1
+            self.settings.setValue("desktop_cat_density", self.cat_density)
+        else:
+            self.cat_density = 2 if str(stored_density) == "2" else 1
+        for density in (1, 2):
+            action = resolution_menu.addAction(f"{SPRITE_WIDTH * density} × {SPRITE_HEIGHT * density}")
+            action.setCheckable(True)
+            action.setData(density)
+            resolutions.addAction(action)
+            action.setChecked(density == self.cat_density)
+
+        def change_resolution(action) -> None:
+            self.cat_density = action.data()
+            self.settings.setValue("desktop_cat_density", self.cat_density)
+
+        resolutions.triggered.connect(change_resolution)
         menu.addAction("讓貓咪重生…", self._confirm_rebirth)
         menu.addSeparator()
         self.developer_mode = menu.addAction("開發者模式")
@@ -641,8 +663,7 @@ class VisitWindow(QMainWindow):
             self.status_label.setText("貓咪重生了！")
 
     def _submit_render(self, refresh: bool = False) -> Future:
-        density = 2 if self.overlay.cat_size_percent > 200 else 1
-        return self.pool.submit(self._render_local, density, refresh)
+        return self.pool.submit(self._render_local, self.cat_density, refresh)
 
     def _render_local(
         self, density: int, refresh: bool = False

@@ -127,7 +127,9 @@ def test_rejected_invitation_can_be_retried(monkeypatch):
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self, density, refresh: None)
-    monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
+    monkeypatch.setattr(
+        desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42", "desktop_cat_density": 1}.get)
+    )
     monkeypatch.setattr(desktop.NetworkRunner, "start", lambda *_: None)
     app = desktop.QApplication.instance() or desktop.QApplication([])
     window = desktop.VisitWindow()
@@ -154,7 +156,9 @@ def test_desktop_and_preview_frame_intervals(monkeypatch):
     from neko_visit import desktop
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
+    monkeypatch.setattr(
+        desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42", "desktop_cat_density": 1}.get)
+    )
     monkeypatch.setattr(desktop.VisitWindow, "_render_local", lambda self, density, refresh: None)
     app = desktop.QApplication.instance() or desktop.QApplication([])
     window = desktop.VisitWindow()
@@ -207,7 +211,9 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
     monkeypatch.delenv("NEKO_CORE", raising=False)
-    monkeypatch.setattr(desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42"}.get))
+    monkeypatch.setattr(
+        desktop, "QSettings", lambda *_: SimpleNamespace(value={"idle_salt": "42", "desktop_cat_density": 1}.get)
+    )
     monkeypatch.setattr(desktop.NetworkRunner, "start", lambda *_: None)
     with Store().edit() as cat:
         cat.belly = 1.4 * need(cat.w)
@@ -359,28 +365,37 @@ def test_main_window_starts_without_render_or_visit_dependencies(tmp_path):
     )
 
 
-def test_desktop_size_slider_preserves_scale_with_higher_resolution(tmp_path, monkeypatch):
+def test_desktop_size_and_resolution_are_independent(tmp_path, monkeypatch):
     from neko_visit import desktop
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
     settings = desktop.QSettings(str(tmp_path / "visit.ini"), desktop.QSettings.Format.IniFormat)
-    settings.setValue("desktop_cat_size", 150)
+    settings.setValue("desktop_cat_size", 300)
     monkeypatch.setattr(desktop, "QSettings", lambda *_: settings)
     app = desktop.QApplication.instance() or desktop.QApplication([])
     window = desktop.VisitWindow()
     try:
         slider = window.findChild(desktop.QWidgetAction).defaultWidget().findChild(desktop.QSlider)
-        assert slider.value() == 150
+        assert slider.value() == 300
+        resolutions = window.findChild(desktop.QActionGroup)
+        assert resolutions.checkedAction().data() == 2
+        assert window._submit_render().result(timeout=120)[0].size == (192, 128)
+        resolutions.actions()[0].trigger()
+        assert slider.value() == 300
         assert window._submit_render().result(timeout=120)[0].size == (96, 64)
         for value, percent in [(1, 50), (200, 200), (201, 201), (999, 500), (200, 200)]:
             slider.setValue(value)
-            expected_size = (96, 64) if percent <= 200 else (192, 128)
-            assert window._submit_render().result(timeout=120)[0].size == expected_size
+            assert window._submit_render().result(timeout=120)[0].size == (96, 64)
             rect = window.overlay.sprite_rect(0.5)
             assert (rect.width(), rect.height()) == (round(96 * percent / 100), round(64 * percent / 100))
             assert rect.bottom() == window.overlay.height() - 1
             assert settings.value("desktop_cat_size") == percent
+        slider.setValue(50)
+        resolutions.actions()[1].trigger()
+        assert slider.value() == 50
+        assert settings.value("desktop_cat_density") == 2
+        assert window._submit_render().result(timeout=120)[0].size == (192, 128)
     finally:
         window.close()
         app.processEvents()
