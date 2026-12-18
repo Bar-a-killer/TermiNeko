@@ -77,6 +77,16 @@ def test_feed_and_message():
     assert c.bowl_g == 0 and c.belly == pytest.approx(40)
 
 
+def test_high_appetite_counts_actual_food_eaten_up_to_capacity():
+    capacity = need(IDEAL) * 1.5
+    c = cat(appetite=100, belly=capacity - 20)
+    assert c.eat(20, NOW) == 0
+    assert not c.dead and c.belly == pytest.approx(capacity - 10)
+    assert c.eat(30, NOW) == pytest.approx(10)
+    assert c.dead and c.belly == capacity
+    assert c.fed_today == pytest.approx(40)
+
+
 def test_treat_adds_joy():
     c = cat(joy=50.0, belly=0.0)
     c.feed(FOODS["treat"], 4, NOW)

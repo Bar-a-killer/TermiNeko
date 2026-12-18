@@ -65,11 +65,15 @@ def status_panel(status, cols, rows):
         else:
             hunger = {"starving": "餓壞了", "hungry": "有點餓", "full": "很飽"}.get(cat["mood"], "不餓")
             lines = [f"飢餓度    {hunger}"]
+            if "hunger_rate" in cat:
+                lines.append(f"飢餓消耗度  {cat['hunger_rate']} / 100")
+            if "appetite" in cat:
+                lines.append(f"食慾      {cat['appetite']} / 100")
         lines += [f"飽食度    {cat['belly_pct']:g}%", f"體重      {cat['weight_kg']:.2f} kg"]
         if not cat["dead"]:
             lines.append(f"心情      {cat['joy']:g} / 100")
 
-    body = [title, "", *lines]
+    body = [title, "", *lines] if len(lines) + 3 <= rows else [title, *lines]
     top = (rows - 1 - len(body)) // 2
     left = max(1, (cols - 36) // 2)
     out = ["\x1b[0m\x1b[2J"]
