@@ -182,6 +182,7 @@ def test_home_shows_terminal_status_and_keeps_it_visible_during_visits(tmp_path,
     window = desktop.VisitWindow()
     try:
         window.show()
+        window._update_local()
         window.render_future.result(timeout=120)
         window._update_local()
         assert window.windowTitle() == "TermiNeko"
@@ -212,6 +213,8 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
         cat.belly = 1.4 * need(cat.w)
 
     def show_frame(window):
+        if window.render_future is None:
+            window._update_local()
         window.render_future.result(timeout=120)
         window._update_local()
 
@@ -315,3 +318,42 @@ def test_developer_mode_settings_and_private_log(tmp_path, monkeypatch):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_main_window_starts_without_render_or_visit_dependencies(tmp_path):
+    import os
+    import subprocess
+    import textwrap
+
+    if sys.platform != "win32":
+        try:
+            import PySide6.QtWidgets  # noqa: F401
+        except ImportError as exc:
+            pytest.skip(f"Qt offscreen runtime unavailable: {exc}")
+    script = textwrap.dedent("""
+        import os
+        import sys
+        from neko_visit import desktop
+
+        settings = desktop.QSettings(os.path.join(os.environ["XDG_CONFIG_HOME"], "visit.ini"),
+                                     desktop.QSettings.Format.IniFormat)
+        desktop.QSettings = lambda *_: settings
+        app = desktop.QApplication([])
+        window = desktop.VisitWindow()
+        window.show()
+        assert window.isVisible()
+        heavy = {"numba", "llvmlite", "aiortc", "av", "cryptography", "websockets", "mss"}
+        assert not (loaded := heavy.intersection(sys.modules)), sorted(loaded)
+        window.close()
+    """)
+    subprocess.run(
+        [sys.executable, "-c", script],
+        env={
+            **os.environ,
+            "QT_QPA_PLATFORM": "offscreen",
+            "XDG_CONFIG_HOME": str(tmp_path),
+            "NEKO_STATE": str(tmp_path / "state.json"),
+        },
+        check=True,
+        timeout=30,
+    )
