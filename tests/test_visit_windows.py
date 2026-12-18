@@ -357,3 +357,28 @@ def test_main_window_starts_without_render_or_visit_dependencies(tmp_path):
         check=True,
         timeout=30,
     )
+
+
+def test_desktop_size_slider_preserves_scale_with_higher_resolution(tmp_path, monkeypatch):
+    from neko_visit import desktop
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    settings = desktop.QSettings(str(tmp_path / "visit.ini"), desktop.QSettings.Format.IniFormat)
+    settings.setValue("desktop_cat_size", 150)
+    monkeypatch.setattr(desktop, "QSettings", lambda *_: settings)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        slider = window.findChild(desktop.QWidgetAction).defaultWidget().findChild(desktop.QSlider)
+        assert slider.value() == 150
+        assert window._render_local()[0].size == (192, 128)
+        for value, percent in [(1, 50), (100, 100), (327, 327), (999, 500)]:
+            slider.setValue(value)
+            rect = window.overlay.sprite_rect(0.5)
+            assert (rect.width(), rect.height()) == (round(96 * percent / 100), round(64 * percent / 100))
+            assert rect.bottom() == window.overlay.height() - 1
+            assert settings.value("desktop_cat_size") == percent
+    finally:
+        window.close()
+        app.processEvents()
