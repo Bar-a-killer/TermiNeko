@@ -15,8 +15,8 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import mss
 from PIL import Image
 from PySide6.QtCore import QLockFile, QObject, QRect, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap
@@ -42,12 +42,14 @@ from neko_api.store import default_path
 from neko_terminal.animation import act, read_pane, state
 from neko_terminal.care import StatusLine, request
 
-from .cat_image import FoodBowl, cat_sprite, desktop_frame_x
-from .client import VisitConnection
-from .crypto import Invitation, parse_invitation
 from .desktop_platform import capture_bounds, desktop_error, discover_wallpaper, register_windows_protocol
 from .ipc import InviteReceiver, send_to_running
 from .preview import CatPositions, PreviewReceipt, VisitPreview
+
+if TYPE_CHECKING:
+    from .cat_image import FoodBowl
+    from .client import VisitConnection
+    from .crypto import Invitation
 
 APP_ICON = Path(__file__).with_name("cat.ico")
 WORLD_WIDTH = 160
@@ -112,6 +114,8 @@ class NetworkRunner:
         async def run() -> None:
             self.loop = asyncio.get_running_loop()
             try:
+                from .client import VisitConnection
+
                 self.connection = await VisitConnection.open(service_url, invitation, role, stun_url=stun_url)
                 if self.stop_requested:
                     await self.connection.close()
@@ -228,7 +232,7 @@ class CatOverlay(QWidget):
 
 
 class LoadingWindow(QWidget):
-    """Show startup progress while the first cat frame is being prepared."""
+    """Show startup progress while the desktop controls are being prepared."""
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
@@ -287,8 +291,7 @@ class VisitWindow(QMainWindow):
         self.nutrition = StatusLine()
         self.dead = False
         self.next_nutrition_check = 0.0
-        self.first_render_ready = False
-        self.render_future: Future | None = self.pool.submit(self._render_local)
+        self.render_future: Future | None = None
         self._build_ui()
         self.render_timer = QTimer(self)
         self.render_timer.timeout.connect(self._update_local)
@@ -519,6 +522,8 @@ class VisitWindow(QMainWindow):
         self.status_label.setText("正在連接拜訪服務...")
 
     def _start_owner(self) -> None:
+        from .crypto import Invitation
+
         invitation = Invitation.create()
         address = self.service_input.text().strip()
         try:
@@ -532,6 +537,8 @@ class VisitWindow(QMainWindow):
         self._start_connection(invitation, "owner", address)
 
     def _start_host(self, text: str) -> None:
+        from .crypto import parse_invitation
+
         try:
             service_url, invitation = parse_invitation(text, self.service_input.text().strip())
         except ValueError as exc:
@@ -603,6 +610,8 @@ class VisitWindow(QMainWindow):
             self.status_label.setText("貓咪重生了！")
 
     def _render_local(self, refresh: bool = False) -> tuple[Image.Image | None, float, str, str, FoodBowl | None]:
+        from .cat_image import FoodBowl, cat_sprite, desktop_frame_x
+
         if refresh or time.monotonic() >= self.next_nutrition_check:
             if refresh:
                 self.nutrition.invalidate()
@@ -622,7 +631,10 @@ class VisitWindow(QMainWindow):
         return cat_sprite(frame), x, frame.caption, self.nutrition.text, bowl
 
     def _update_local(self) -> None:
-        if self.render_future is None or not self.render_future.done():
+        if self.render_future is None:
+            self.render_future = self.pool.submit(self._render_local)
+            return
+        if not self.render_future.done():
             return
         try:
             self.local_image, self.positions.local, caption, nutrition, bowl = self.render_future.result()
@@ -670,10 +682,11 @@ class VisitWindow(QMainWindow):
                 if bowl is not None:
                     message["bowl"] = [bowl.x, bowl.offset, bowl.level]
                 self.cat_pending = self.network.send(message)
-        self.first_render_ready = True
         self.render_future = self.pool.submit(self._render_local)
 
     def _capture(self, rect: tuple[int, int, int, int]) -> Image.Image:
+        import mss
+
         with mss.mss() as grabber:
             shot = grabber.grab(
                 capture_bounds(
@@ -824,6 +837,8 @@ class VisitWindow(QMainWindow):
                     x, offset, level = map(float, message["bowl"])
                     if not (0 <= x <= 1 and -320 <= offset <= 320 and 0 <= level <= 1):
                         raise ValueError("飯碗位置不正確")
+                    from .cat_image import FoodBowl
+
                     bowl = FoodBowl(x, offset, level)
                 self.overlay.update_sprite(_pixmap(image), self.positions.visitor, bowl, visitor=True)
             elif message.get("type") == "share_state" and self.role == "owner":
@@ -899,6 +914,15 @@ def main() -> None:
     if sys.argv[1:] == ["--check-install"]:
         if QImage(str(APP_ICON)).isNull():
             raise RuntimeError("無法載入桌面圖示")
+
+        if sys.platform == "win32":
+            import mss.windows  # noqa: F401
+
+        from .cat_image import cat_sprite
+        from .client import VisitConnection  # noqa: F401
+
+        if cat_sprite(state(None, 0, WORLD_WIDTH)).getbbox() is None:
+            raise RuntimeError("Desktop renderer produced an empty sprite")
         print("TemiNeko Visit desktop dependencies are available.")
         return
     error = desktop_error()
@@ -941,21 +965,10 @@ def main() -> None:
             register_windows_protocol(Path(sys.argv[0]))
         except OSError as exc:
             window._show_error("請在拜訪分頁貼上邀請連結。", str(exc))
-        startup_timer = QTimer(window)
-
-        def finish_startup() -> None:
-            if not window.first_render_ready:
-                window._update_local()
-            if not window.first_render_ready:
-                return
-            startup_timer.stop()
-            window.show()
-            loading.close()
-            if incoming:
-                QTimer.singleShot(0, lambda: window.open_invitation(incoming))
-
-        startup_timer.timeout.connect(finish_startup)
-        startup_timer.start(100)
+        window.show()
+        loading.close()
+        if incoming:
+            QTimer.singleShot(0, lambda: window.open_invitation(incoming))
         raise SystemExit(app.exec())
     finally:
         lock.unlock()
