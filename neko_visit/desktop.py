@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 from PySide6.QtCore import QLockFile, QObject, QRect, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtGui import QActionGroup, QColor, QFont, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -58,6 +58,7 @@ SPRITE_HEIGHT = 64
 MOVEMENT_SPEED = 0.875
 DESKTOP_FPS = 30
 PREVIEW_FPS = 15
+DESKTOP_CAT_SIZES = (50, 100, 150, 200)
 
 
 def _default_service() -> str:
@@ -174,6 +175,7 @@ class CatOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setWindowFlag(Qt.WindowType.WindowTransparentForInput)
         self.setGeometry(geometry)
+        self.cat_size_percent = 100
         self.local: QPixmap | None = None
         self.local_x = 0.5
         self.visitor: QPixmap | None = None
@@ -183,17 +185,16 @@ class CatOverlay(QWidget):
         self.local_away = False
         self.sharing = False
 
-    def _sprite_rect(self, pixmap: QPixmap, x: float) -> QRect:
-        return QRect(
-            round(x * self.width()) - pixmap.width() // 2,
-            self.height() - pixmap.height(),
-            pixmap.width(),
-            pixmap.height(),
-        )
+    def sprite_rect(self, width: int, height: int, x: float) -> QRect:
+        width = max(1, round(width * self.cat_size_percent / 100))
+        height = max(1, round(height * self.cat_size_percent / 100))
+        return QRect(round(x * self.width()) - width // 2, self.height() - height, width, height)
 
-    def _bowl_rect(self, bowl: FoodBowl) -> QRect:
+    def bowl_rect(self, bowl: FoodBowl) -> QRect:
         width, height = bowl.image().size
-        return QRect(bowl.left(self.width()), self.height() - height, width, height)
+        scale = self.cat_size_percent / 100
+        width, height = round(width * scale), round(height * scale)
+        return QRect(bowl.left(self.width(), scale=scale), self.height() - height, width, height)
 
     def update_sprite(self, pixmap: QPixmap, x: float, bowl: FoodBowl | None = None, *, visitor: bool = False) -> None:
         previous, previous_x = (self.visitor, self.visitor_x) if visitor else (self.local, self.local_x)
@@ -208,21 +209,23 @@ class CatOverlay(QWidget):
                 return
         for prop in (old_bowl, bowl):
             if prop is not None:
-                self.update(self._bowl_rect(prop))
+                self.update(self.bowl_rect(prop))
         if previous is not None:
-            self.update(self._sprite_rect(previous, previous_x))
-        self.update(self._sprite_rect(pixmap, x))
+            self.update(self.sprite_rect(previous.width(), previous.height(), previous_x))
+        self.update(self.sprite_rect(pixmap.width(), pixmap.height(), x))
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         if self.local is not None and not self.local_away:
-            painter.drawPixmap(self._sprite_rect(self.local, self.local_x), self.local)
+            painter.drawPixmap(self.sprite_rect(self.local.width(), self.local.height(), self.local_x), self.local)
         if self.visitor is not None:
-            painter.drawPixmap(self._sprite_rect(self.visitor, self.visitor_x), self.visitor)
+            painter.drawPixmap(
+                self.sprite_rect(self.visitor.width(), self.visitor.height(), self.visitor_x), self.visitor
+            )
         for bowl in (None if self.local_away else self.local_bowl, self.visitor_bowl):
             if bowl is not None:
-                painter.drawPixmap(self._bowl_rect(bowl), _pixmap(bowl.image()))
+                painter.drawPixmap(self.bowl_rect(bowl), _pixmap(bowl.image()))
         if self.sharing:
             painter.fillRect(8, 8, 272, 34, QColor(155, 24, 24, 230))
             painter.setPen(QColor("white"))
@@ -420,6 +423,25 @@ class VisitWindow(QMainWindow):
         layout.addWidget(self.diagnostic_log, 1)
 
         menu = self.menuBar().addMenu("設定")
+        size_menu = menu.addMenu("桌面貓咪大小")
+        sizes = QActionGroup(size_menu)
+        saved_size = str(self.settings.value("desktop_cat_size", 100))
+        for percent in DESKTOP_CAT_SIZES:
+            action = size_menu.addAction(f"{percent}%")
+            action.setCheckable(True)
+            action.setData(percent)
+            sizes.addAction(action)
+            if str(percent) == saved_size:
+                self.overlay.cat_size_percent = percent
+        for action in sizes.actions():
+            action.setChecked(action.data() == self.overlay.cat_size_percent)
+
+        def change_size(action) -> None:
+            self.overlay.cat_size_percent = action.data()
+            self.settings.setValue("desktop_cat_size", action.data())
+            self.overlay.update()
+
+        sizes.triggered.connect(change_size)
         menu.addAction("讓貓咪重生…", self._confirm_rebirth)
         menu.addSeparator()
         self.developer_mode = menu.addAction("開發者模式")
@@ -702,26 +724,26 @@ class VisitWindow(QMainWindow):
             return
         if self.preview_pending is not None and not self.preview_pending.done():
             return
-        screen_width = self.screen_geometry.width()
-        screen_height = self.screen_geometry.height()
-        visitor_x = self.positions.visitor_screen_x(screen_width)
-        sprites = [(self.visitor_image, visitor_x - SPRITE_WIDTH // 2, screen_height - SPRITE_HEIGHT)]
-        if self.local_image is not None:
-            sprites.append(
-                (
-                    self.local_image,
-                    self.positions.local_screen_x(screen_width) - SPRITE_WIDTH // 2,
-                    screen_height - SPRITE_HEIGHT,
-                )
-            )
-        for bowl in (self.overlay.local_bowl, self.overlay.visitor_bowl):
-            if bowl is not None:
-                image = bowl.image()
-                sprites.append((image, bowl.left(screen_width), screen_height - image.height))
+        visitor_rect = self.overlay.sprite_rect(*self.visitor_image.size, self.positions.visitor)
+        sprites = []
+
+        def add_sprite(image: Image.Image, rect: QRect) -> None:
+            size = (rect.width(), rect.height())
+            if image.size != size:
+                image = image.resize(size, Image.Resampling.NEAREST)
+            sprites.append((image, rect.x(), rect.y()))
+
+        if not self.preview.applications_shared:
+            if self.local_image is not None:
+                add_sprite(self.local_image, self.overlay.sprite_rect(*self.local_image.size, self.positions.local))
+            add_sprite(self.visitor_image, visitor_rect)
+            for bowl in (self.overlay.local_bowl, self.overlay.visitor_bowl):
+                if bowl is not None:
+                    add_sprite(bowl.image(), self.overlay.bowl_rect(bowl))
         try:
             frame = self.preview.frame(
                 self.wallpaper,
-                (visitor_x, screen_height - SPRITE_HEIGHT // 2),
+                (visitor_rect.x() + visitor_rect.width() // 2, visitor_rect.y() + visitor_rect.height() // 2),
                 sprites,
                 self._capture,
             )
