@@ -60,7 +60,7 @@ def normal(parts, x, y, z):
 
 
 @njit(cache=True)
-def face_material(x, y, z, part, eye, mouth, k):
+def face_material(x, y, z, part, eye, mouth, k, custom, stripes):
     fine = k >= 1.9
     if fine and part == HEAD:
         length = max(1e-9, sqrt(x * x + y * y + (z / 1.12) ** 2))
@@ -104,17 +104,18 @@ def face_material(x, y, z, part, eye, mouth, k):
                 0.05 < abs(z) < 0.9 and abs(y - (-1.3 + 1.4 * (abs(z) - 0.45) ** 2)) < lw
             ):
                 return ord("m")
-    if part == MUZZLE:
+    if not custom and part == MUZZLE:
         return ord("o") if y > 0 and x < 3.4 else ord("w")
-    if x > 0.7 and y < -0.9:
+    if not custom and x > 0.7 and y < -0.9:
         return ord("w")
-    if y > 1.6 and x > -1.5 and ((z * 1.4 + 10) / 1.2) % 1 < 0.4 and abs(z) < 1.8:
+    if stripes and y > 1.6 and x > -1.5 and ((z * 1.4 + 10) / 1.2) % 1 < 0.4 and abs(z) < 1.8:
         return ord("d")
     return ord("o")
 
 
 @njit(cache=True)
-def material(p, q, x, y, z, k):
+def material(p, q, x, y, z, k, markings):
+    custom = len(markings) != 0
     if q.part == BODY or q.part == NECK:
         if q.part == BODY:
             ax, ay, bx, by = p[0], p[1], p[3], p[4]
@@ -125,6 +126,15 @@ def material(p, q, x, y, z, k):
         along = (x - ax) * dx + (y - ay) * dy
         u = min(1.0, max(0.0, along / length))
         offset = -(x - ax) * dy + (y - ay) * dx
+        if custom:
+            stripes, chest, _, _, _ = markings
+            radius = p[2] + (p[5] - p[2]) * u if q.part == BODY else 2.1
+            n = offset / radius
+            if chest > 0 and n < chest - 0.5 and (q.part == NECK or u > 1 - 0.72 * chest):
+                return ord("w")
+            if stripes and q.part == BODY and n > -0.3 and 0.08 < u < 0.85 and (along / 2.4) % 1 < 0.38:
+                return ord("d")
+            return ord("o")
         if q.part == NECK:
             return ord("w") if offset < -0.5 else ord("o")
         n = offset / (p[2] + (p[5] - p[2]) * u)
@@ -133,9 +143,17 @@ def material(p, q, x, y, z, k):
         if n > -0.3 and 0.08 < u < 0.85 and (along / 2.4) % 1 < 0.38:
             return ord("d")
     elif q.part == LEG:
+        if custom:
+            height = markings[2] if q.front else markings[3]
+            distance = (x - q.paw_x) ** 2 + (y - q.paw_y) ** 2
+            return ord("w") if height > 0 and distance < (0.7 + 4.5 * height) ** 2 else ord("o")
         if (x - q.paw_x) ** 2 + (y - q.paw_y) ** 2 < 1.4**2:
             return ord("w")
     elif q.part == TAIL:
+        if custom:
+            if markings[4] > 0 and q.side + 0.125 > 1 - markings[4]:
+                return ord("w")
+            return ord("d") if markings[0] and (q.side * 7) % 1 < 0.32 else ord("o")
         if q.side > 0.8 or (q.side * 7) % 1 < 0.32:
             return ord("d")
     else:
@@ -143,7 +161,7 @@ def material(p, q, x, y, z, k):
         dx, dy = (x - p[6]) / hk, (y - p[7]) / hk
         xx, yy, zz = dx * cos(p[9]) + dy * sin(p[9]), -dx * sin(p[9]) + dy * cos(p[9]), z / hk
         if q.part != EAR:
-            return face_material(xx, yy, zz, q.part, p[24], p[25], k)
+            return face_material(xx, yy, zz, q.part, p[24], p[25], k, custom, not custom or markings[0] > 0)
         ex, ey, ez = xx - 0.75, yy - 2.4, zz - q.side * 1.55
         u = min(1.0, max(0.0, (ex * 0.25 + ey * 2.9 + ez * q.side * 0.45) / (0.25**2 + 2.9**2 + 0.45**2)))
         radius = 1.15 + (0.18 - 1.15) * u
@@ -215,7 +233,7 @@ def shade(base, tone):
 
 
 @njit(cache=True)
-def ray(parts, p, k, x, y, z0, z1, params):
+def ray(parts, p, k, x, y, z0, z1, params, markings):
     z = z1
     for _ in range(64):
         if z <= z0:
@@ -223,7 +241,7 @@ def ray(parts, p, k, x, y, z0, z1, params):
         mx, mz = to_model(x, z, params)
         d, index = sdf(parts, mx, y, mz)
         if d < 0.015:
-            base = material(p, parts[index], mx, y, mz, k)
+            base = material(p, parts[index], mx, y, mz, k, markings)
             nx, ny, nz = normal(parts, mx, y, mz)
             a = angle(mx, params[0], params[1], params[2], params[4])
             vx, vz = nx * cos(a) - nz * sin(a), nx * sin(a) + nz * cos(a)
@@ -239,7 +257,7 @@ def ray(parts, p, k, x, y, z0, z1, params):
 
 
 @njit(cache=True)
-def draw(parts, p, w, h, k, cx, f, lift, twist):
+def draw(parts, p, w, h, k, cx, f, lift, twist, markings):
     th = (1 - min(1.0, max(-1.0, f))) * pi / 2
     lo, hi = min(p[0], p[6]), max(p[0], p[6])
     span = max(2.0, hi - lo)
@@ -269,7 +287,7 @@ def draw(parts, p, w, h, k, cx, f, lift, twist):
                 y = (ground - j - sy) / s
                 if y < -0.05:
                     continue
-                color, z = ray(parts, p, k, (i + sx - px) / s, y, z0, z1, params)
+                color, z = ray(parts, p, k, (i + sx - px) / s, y, z0, z1, params, markings)
                 if color != 32:
                     hits[n] = color
                     n += 1

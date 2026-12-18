@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 
 from neko_api.store import default_path
 from neko_terminal.animation import act, read_pane, state
+from neko_terminal.appearance import load_coat
 from neko_terminal.care import StatusLine, request
 
 from .desktop_platform import capture_bounds, desktop_error, discover_wallpaper, register_windows_protocol
@@ -288,6 +289,7 @@ class VisitWindow(QMainWindow):
         self.visitor_image: Image.Image | None = None
         self.positions = CatPositions()
         self.pool = ThreadPoolExecutor(max_workers=1)
+        self.coat = load_coat()
         self.nutrition = StatusLine()
         self.dead = False
         self.next_nutrition_check = 0.0
@@ -336,6 +338,9 @@ class VisitWindow(QMainWindow):
         self.rebirth_button.hide()
         controls.addWidget(self.rebirth_button)
 
+        appearance = QPushButton("從照片設定外觀")
+        appearance.clicked.connect(self._edit_coat)
+        controls.addWidget(appearance)
         home_layout.addLayout(controls)
 
         self.visit_page = QWidget()
@@ -609,6 +614,13 @@ class VisitWindow(QMainWindow):
         else:
             self.status_label.setText("貓咪重生了！")
 
+    def _edit_coat(self):
+        from .coat_editor import CoatEditor
+
+        editor = CoatEditor(self, self.coat)
+        if editor.exec():
+            self.coat = editor.coat
+
     def _render_local(self, refresh: bool = False) -> tuple[Image.Image | None, float, str, str, FoodBowl | None]:
         from .cat_image import FoodBowl, cat_sprite, desktop_frame_x
 
@@ -628,7 +640,7 @@ class VisitWindow(QMainWindow):
             anchor = desktop_frame_x(meal.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
             bowl = FoodBowl(anchor, (frame.bowl[0] - meal.x) * 2, frame.bowl[1])
         x = desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
-        return cat_sprite(frame), x, frame.caption, self.nutrition.text, bowl
+        return cat_sprite(frame, coat=self.coat), x, frame.caption, self.nutrition.text, bowl
 
     def _update_local(self) -> None:
         if self.render_future is None:

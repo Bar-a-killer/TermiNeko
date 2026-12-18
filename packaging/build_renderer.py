@@ -19,7 +19,7 @@ def main() -> None:
     compiler.output_dir = str(output)
     f64 = types.float64
     result = types.Tuple((types.uint8[:, ::1], f64, f64))
-    signature = result(from_dtype(PRIMITIVE)[::1], f64[::1], types.intp, types.intp, f64, f64, f64, f64, f64)
+    signature = result(from_dtype(PRIMITIVE)[::1], f64[::1], types.intp, types.intp, f64, f64, f64, f64, f64, f64[::1])
     compiler.export("draw", signature)(draw.py_func)
     compiler.compile()
 

@@ -1,11 +1,13 @@
 """Compose props and captions and encode the Claude Code Raster cells."""
 
 import base64
+from functools import lru_cache
 from math import ceil, floor
 
 import numpy as np
 
 from .animation import fit_scale, now, read_pane, state, world_width
+from .appearance import load_coat
 from .poses import clamp
 from .render import render
 
@@ -36,6 +38,7 @@ PALETTE = {
     "u": 0x294C79,
     "f": 0x9A6232,
     "h": 0xD49955,
+    "F": 0x8F5220,  # Food shadow, independent of the cat outline.
     "r": 0xE0483C,
     "R": 0xFF9A8A,
 }
@@ -44,8 +47,25 @@ for char, color in PALETTE.items():
     COLORS[ord(char)] = color
 
 
-def pixels(frame, w, h, k):
-    return render(frame.pose, w, h, k, frame.x, frame.f, frame.lift, frame.twist)
+@lru_cache(maxsize=16)
+def coat_colors(coat):
+    if coat is None:
+        return COLORS
+    colors = COLORS.copy()
+    for chars, base, factors in (
+        ("lost", coat.main, (1.17, 1, 0.82, 0.64)),
+        ("gdD", coat.stripe, (1.17, 1, 0.74)),
+        ("kK", coat.main, (0.24, 0.46)),
+    ):
+        for char, factor in zip(chars, factors, strict=True):
+            rgb = [(base >> shift) & 255 for shift in (16, 8, 0)]
+            rgb = [min(255, round(c * factor + (8 if factor > 1 else 0))) for c in rgb]
+            colors[ord(char)] = rgb[0] << 16 | rgb[1] << 8 | rgb[2]
+    return colors
+
+
+def pixels(frame, w, h, k, coat=None):
+    return render(frame.pose, w, h, k, frame.x, frame.f, frame.lift, frame.twist, coat)
 
 
 def art(layer, k, x, top, rows):
@@ -86,14 +106,14 @@ def bowl_layer(cat, k, x, level):
             food_top,
             (
                 ".......hhf..hfff........",
-                "....hhfffffffKffK.hh....",
-                "...hffffKffhhfKfffhff...",
-                "..fffKhfffKffffhhfffff..",
-                "..hhfffKKhfffhhfffKKhf..",
-                ".hfffKfffffKffffKffhfff.",
-                "fffKhffhhfKffhhfffKffffK",
-                "KhhfffKKhhfffKhffKKhhfff",
-                "KfffKKfKfffKKKfffKffffKK",
+                "....hhfffffffFffF.hh....",
+                "...hffffFffhhfFfffhff...",
+                "..fffFhfffFffffhhfffff..",
+                "..hhfffFFhfffhhfffFFhf..",
+                ".hfffFfffffFffffFffhfff.",
+                "fffFhffhhfFffhhfffFffffF",
+                "FhhfffFFhhfffFhffFFhhfff",
+                "FfffFFfFfffFFFfffFffffFF",
             ),
         )
     layer = np.where(cat != 32, cat, layer)
@@ -123,7 +143,9 @@ def bowl_layer(cat, k, x, level):
 
 
 def scene(frame, w, h, k, t):
-    cat, hx, hy = pixels(frame, w, h, k)
+    coat = load_coat()
+    palette = coat_colors(coat)
+    cat, hx, hy = pixels(frame, w, h, k, coat)
     if frame.bowl:
         bx, level = frame.bowl
         layer = bowl_layer(cat, k, floor(bx + 0.5) - 4, level)
@@ -132,7 +154,7 @@ def scene(frame, w, h, k, t):
     if frame.ball:
         bx, height = frame.ball
         art(layer, k, floor(bx + 0.5) - 1, 3 + floor(height + 0.5), [".rr.", "rRrr", ".rr."])
-    top, bottom = COLORS[layer[::2]], COLORS[layer[1::2]]
+    top, bottom = palette[layer[::2]], palette[layer[1::2]]
     cells = np.empty((h // 2, w, 3), dtype="<u4")
     cells[:, :, 0] = np.where(top != NONE, 0x2580, np.where(bottom != NONE, 0x2584, 32))
     cells[:, :, 1] = np.where(top == NONE, bottom, top)
