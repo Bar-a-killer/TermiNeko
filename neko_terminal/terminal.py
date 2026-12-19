@@ -12,6 +12,7 @@ from wcwidth import wcswidth, wcwidth
 
 from .animation import act, fit_scale, now, read_pane, start_action, state, world_width
 from .care import StatusLine, rebirth, request
+from .colors import apply_fur_color
 from .scene import NONE, scene
 
 
@@ -53,6 +54,49 @@ def cursor(row, col):
     return f"\x1b[{row + 1};{col + 1}H"
 
 
+class FurColorPrompt:
+    def __init__(self):
+        self.value = ""
+        self.error = ""
+
+    def panel(self, cols, rows):
+        lines = [
+            "設定毛色",
+            "輸入六位色碼，例如 #6699CC",
+            "輸入 reset 還原原本毛色",
+            f"毛色 > {self.value}_",
+            self.error,
+        ]
+        top = (rows - len(lines) - 1) // 2
+        left = max(1, (cols - 38) // 2)
+        out = ["\x1b[0m\x1b[2J"]
+        for i, line in enumerate(lines):
+            out.extend((cursor(top + i, left), fit_text(line, cols - left - 1)))
+        out.extend((cursor(rows - 1, 0), "Enter 套用  Esc 取消"))
+        return "".join(out)
+
+    def handle_key(self, ch):
+        """Return True when the prompt should close."""
+        if ch == "\x1b":
+            return True
+        if ch in "\r\n":
+            try:
+                apply_fur_color(self.value)
+            except ValueError:
+                self.error = "色碼無效，請用 0–9、A–F 共六位"
+            except OSError as exc:
+                self.error = f"無法儲存毛色：{exc.strerror}"
+            else:
+                return True
+        elif ch in "\x08\x7f":
+            self.value = self.value[:-1]
+            self.error = ""
+        elif ch.isprintable() and len(self.value) < 32:
+            self.value += ch
+            self.error = ""
+        return False
+
+
 def status_panel(status, cols, rows):
     cat = status.cat
     title = "貓咪狀態"
@@ -80,7 +124,7 @@ def status_panel(status, cols, rows):
     for row, line in enumerate(body, top):
         line = "".join(ch if ch.isprintable() else " " for ch in line)
         out.extend((cursor(row, left), fit_text(line, cols - left - 1)))
-    out.extend((cursor(rows - 1, 0), "s 返回動畫  q 離開"))
+    out.extend((cursor(rows - 1, 0), "s 返回動畫  f 毛色  q 離開"))
     return "".join(out)
 
 
@@ -90,6 +134,7 @@ def fullscreen(name, path):
     zoom = 1.0
     message, until = "", 0.0
     show_status = False
+    color_prompt = None
     last_view = last_panel = None
     actions = {
         c: what
@@ -124,20 +169,21 @@ def fullscreen(name, path):
                             message = str(exc)
                             until = t + 3
 
-                view = (w, rows, show_status, status.dead)
+                view = (w, rows, show_status, status.dead, color_prompt is not None)
                 if view != last_view:
                     out.append("\x1b[0m\x1b[2J\x1b[H")
                     last_view, last_panel = view, None
                 if not fits:
-                    hint = fit_text("視窗太小了（至少 40×8），q 離開", max(0, w - 1))
+                    keys = "Esc 取消" if color_prompt else "q 離開"
+                    hint = fit_text(f"視窗太小了（至少 40×8），{keys}", max(0, w - 1))
                     out.append("\x1b[H\x1b[2K" + hint)
-                elif show_status:
-                    panel = status_panel(status, w, rows)
+                elif color_prompt or show_status:
+                    panel = color_prompt.panel(w, rows) if color_prompt else status_panel(status, w, rows)
                     if panel != last_panel:
                         out.append(panel)
                         last_panel = panel
                 elif status.dead:
-                    hint = fit_text(f"R 重生  s 狀態  q 離開  {nutrition}", w - 1)
+                    hint = fit_text(f"R 重生  s 狀態  f 毛色  q 離開  {nutrition}", w - 1)
                     out.append(cursor(rows - 1, 0) + "\x1b[2K" + hint)
                 else:
                     frame = state(pane, t, width)
@@ -151,9 +197,9 @@ def fullscreen(name, path):
                             out.append(chr(ch))
                     nutrition = nutrition.replace(f" {name} ", " ", 1)
                     left = "  " + (message if t < until else f"{name} {frame.caption}  {nutrition}")
-                    keys = f"s 狀態  e 吃飯  p 摸摸  b 丟球  c 叫牠  j 跳  n 哄睡  +/- 大小（×{k:.1f}）  q 離開 "
+                    keys = f"s 狀態  f 毛色  e 吃飯  p 摸摸  b 丟球  c 叫牠  j 跳  n 哄睡  +/- 大小（×{k:.1f}）  q 離開"
                     if wcswidth(left + keys) + 2 > w:
-                        keys = "s狀態 q離開  e吃 p摸 b球 c叫 j跳 n睡 ±大小"
+                        keys = "s狀態 f毛色 q離開 e吃p摸b球c叫j跳n睡 ±大小"
                     width = w - 1
                     keys = fit_text(keys, width)
                     left = "".join(char if char.isprintable() else " " for char in left)
@@ -172,14 +218,21 @@ def fullscreen(name, path):
                     emit("".join(out))
                 if select.select([0], [], [], 0.033)[0]:
                     data = os.read(0, 1024)
-                    if not data or data == b"\x1b" or b"\x03" in data:
+                    if not data or b"\x03" in data:
                         return
-                    if data.startswith(b"\x1b"):
+                    if data.startswith(b"\x1b") and data != b"\x1b":
                         continue  # Navigation keys carry an ESC prefix.
                     for ch in data.decode(errors="ignore"):
-                        if ch == "q":
+                        if color_prompt:
+                            if (fits or ch == "\x1b") and color_prompt.handle_key(ch):
+                                color_prompt = None
+                                break
+                            continue
+                        if ch in "q\x1b":
                             return
-                        if ch in "sS" and fits:
+                        if ch in "fF" and fits:
+                            color_prompt = FurColorPrompt()
+                        elif ch in "sS" and fits:
                             show_status = not show_status
                         elif show_status:
                             continue

@@ -8,6 +8,7 @@ import numpy as np
 
 from .animation import fit_scale, now, read_pane, state, world_width
 from .appearance import load_coat
+from .colors import fur_color
 from .poses import clamp
 from .render import render
 
@@ -50,14 +51,18 @@ for char, color in PALETTE.items():
 
 
 @lru_cache(maxsize=16)
-def coat_colors(coat):
-    if coat is None:
+def coat_colors(coat, main=None):
+    if coat is None and main is None:
         return COLORS
+    if main is None:
+        main = coat.main
+    # A custom coat keeps its stripe color. The original tabby takes darker shades of the chosen fur.
+    stripe = (coat.stripe, (1.17, 1, 0.74)) if coat is not None else (main, (0.93, 0.76, 0.68))
     colors = COLORS.copy()
     for chars, base, factors in (
-        ("lost", coat.main, (1.17, 1, 0.82, 0.64)),
-        ("gdD", coat.stripe, (1.17, 1, 0.74)),
-        ("kK", coat.main, (0.24, 0.46)),
+        ("lost", main, (1.17, 1, 0.82, 0.64)),
+        ("gdD", *stripe),
+        ("kK", main, (0.24, 0.46)),
     ):
         for char, factor in zip(chars, factors, strict=True):
             rgb = [(base >> shift) & 255 for shift in (16, 8, 0)]
@@ -169,7 +174,11 @@ def bowl_layer(cat, k, x, level):
 
 def scene(frame, w, h, k, t):
     coat = load_coat()
-    palette = coat_colors(coat)
+    try:
+        main = fur_color()
+    except (OSError, ValueError):
+        main = None
+    palette = coat_colors(coat, main)
     cat, hx, hy = pixels(frame, w, h, k, coat)
     if frame.bowl:
         bx, level = frame.bowl

@@ -49,6 +49,8 @@ make shell
 | 想做的事 | 操作 |
 |---|---|
 | 餵食 | 先按 `Ctrl+]`，再按 `1` 乾糧、`2` 濕食或 `3` 零食。連按兩次 `Ctrl+]` 會把按鍵送給 shell。 |
+| 在全螢幕改毛色 | 按 `f`，輸入六位色碼（例如 `#6699CC`），按 `Enter` 套用。按 `Esc` 可取消。輸入 `reset` 可還原原本毛色，預設是橘色；若曾在桌面版自訂外觀，就會恢復該外觀的毛色。 |
+| 用指令改毛色 | 執行 `neko color '#6699CC'` 把毛色改成藍色，全螢幕、shell 和 tmux 裡的貓會跟著換色。可換成任意六位十六進位色碼。`neko color` 查看目前設定，`neko color reset` 還原原本毛色。若尚未執行 `make install`，請在專案目錄用 `.venv/bin/neko` 代替 `neko`。 |
 | 讓貓重生 | 先按 `Ctrl+]`，再按 `R`。Windows 桌面版則從「設定 → 讓貓咪重生」操作。 |
 | 看全螢幕動畫與貓咪狀態 | 在專案目錄執行 `make cat`。按 `s` 查看飢餓度、飽食度、體重與心情，再按一次回到動畫。兩個畫面都可按 `q` 離開。 |
 | 在其他目錄叫出貓 | 執行 `make install`，確認 `~/.local/bin` 在 `PATH` 中，即可使用 `neko shell`、`neko feed wet` 或 `neko line`。保留專案的 `.venv`。 |
