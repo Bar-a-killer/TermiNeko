@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from neko_terminal.animation import Frame
-from neko_terminal.scene import COLORS, NONE, bowl_layer, pixels
+from neko_terminal.scene import COLORS, NONE, bowl_layer, draw_ball, pixels
 
 
 def desktop_frame_x(frame_x: float, idle_salt: int, world_width: int) -> float:
@@ -42,6 +42,7 @@ class FoodBowl:
     x: float
     offset: float
     level: float
+    lift = 0
 
     def left(self, area_width, sprite_width=0, scale=1):
         center = self.x * (area_width - sprite_width) + sprite_width / 2
@@ -56,3 +57,23 @@ class FoodBowl:
 def _bowl_image(level, scale):
     canvas = np.full((10 * scale, 16 * scale), 32, dtype=np.uint8)
     return _rgba(bowl_layer(canvas, 2 * scale, 0, level))
+
+
+@dataclass(frozen=True)
+class PlayBall:
+    x: float
+    lift: float  # Pixels above the ground at the default desktop zoom.
+
+    def left(self, area_width, sprite_width=0, scale=1):
+        center = self.x * (area_width - sprite_width) + sprite_width / 2
+        return round(center - 4 * scale)
+
+    def image(self, scale: int = 1):
+        return _ball_image(scale)
+
+
+@lru_cache(maxsize=2)
+def _ball_image(scale):
+    canvas = np.full((8 * scale, 8 * scale), 32, dtype=np.uint8)
+    draw_ball(canvas, 2 * scale, 2, 0)
+    return _rgba(canvas)

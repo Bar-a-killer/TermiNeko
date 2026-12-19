@@ -202,6 +202,41 @@ def test_home_shows_terminal_status_and_keeps_it_visible_during_visits(tmp_path,
         app.processEvents()
 
 
+def test_desktop_play_button_uses_shared_save_and_draws_ball(tmp_path, monkeypatch):
+    from neko_api.store import Store
+    from neko_visit import desktop
+    from neko_visit.cat_image import PlayBall
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    pane_path = tmp_path / "pane.json"
+    try:
+        window.play_button.click()
+        assert "抓到球" in window.status_label.text()
+        with Store().edit() as cat:
+            assert sum(message == "玩了球" for _, message in cat.log) == 1
+            cat.belly = 0
+        pane = desktop.read_pane(pane_path, desktop.WORLD_WIDTH)
+        monkeypatch.setattr(desktop, "time", SimpleNamespace(time=lambda: pane.start + 0.1, monotonic=lambda: 100))
+        window._update_local()
+        window.render_future.result(timeout=120)
+        window._update_local()
+        assert isinstance(window.overlay.local_prop, PlayBall)
+        assert window.overlay.local_prop.lift > 0
+        assert not window.home_prop.isHidden() and not window.home_prop.pixmap().isNull()
+
+        previous = pane_path.read_bytes()
+        window.play_button.click()
+        assert "先餵牠" in window.status_label.text()
+        assert pane_path.read_bytes() == previous
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch):
     from neko_api.model import need
     from neko_api.store import Store
@@ -238,9 +273,10 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
         assert window.home_sprite.isHidden() and window.overlay.local is None
         assert network.stop_requested and window.role is None
         show_frame(window)
-        assert window.local_image is None and window.overlay.local_bowl is None
-        assert window.home_bowl.isHidden() and "死亡" in window.nutrition_label.text()
+        assert window.local_image is None and window.overlay.local_prop is None
+        assert window.home_prop.isHidden() and "死亡" in window.nutrition_label.text()
         assert window.rebirth_button.isVisible() and not window.feed_button.isEnabled()
+        assert not window.play_button.isEnabled()
     finally:
         window.close()
         app.processEvents()
