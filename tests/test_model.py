@@ -36,6 +36,37 @@ def test_weight_has_floor():
     assert c.w == FLOOR
 
 
+def test_weight_loss_starts_only_after_crossing_thirty_percent():
+    daily_need = need(IDEAL)
+    c = cat(belly=daily_need * 0.55)
+    c.tick(NOW + 6 * 3600)
+    assert c.belly / need(c.w) == pytest.approx(0.30)
+    assert c.w == IDEAL
+    c.tick(NOW + 7 * 3600)
+    assert c.w == pytest.approx(IDEAL - daily_need / 24 / KCAL_PER_KG)
+    assert c.belly > 0 and c.empty_seconds == 0
+
+    # 離線一次跨過門檻，也只計算低於 30% 的一小時。
+    offline = cat(belly=daily_need * 0.55)
+    offline.advance(7, NOW)
+    assert offline.w == pytest.approx(c.w)
+    assert offline.belly == pytest.approx(c.belly)
+
+    c.feed(FOODS["wet"], 40, c.t)
+    after_meal = c.w
+    c.tick(NOW + 8 * 3600)
+    assert c.w == after_meal
+
+
+def test_weight_loss_continues_across_empty_belly():
+    daily_need = need(IDEAL)
+    c = cat(belly=daily_need / 4)
+    c.tick(NOW + 8 * 3600)
+    assert c.w == pytest.approx(IDEAL - daily_need / 3 / KCAL_PER_KG)
+    assert c.belly == 0
+    assert c.empty_seconds == pytest.approx(2 * 3600)
+
+
 @pytest.mark.parametrize("rate,hours_to_empty", [(0, 16), (50, 8), (100, 8 / 1.5)])
 def test_starvation_starts_when_belly_reaches_zero(rate, hours_to_empty):
     c = cat(hunger_rate=rate)
@@ -97,13 +128,13 @@ def test_time_turns_surplus_satiety_into_weight(satiety):
     c.tick(NOW + 3600)
 
     assert c.belly / need(c.w) < satiety
-    assert c.w == pytest.approx(IDEAL + (daily_need / 24 / KCAL_PER_KG if satiety > 1 else 0))
+    assert c.w == pytest.approx(IDEAL + (1.10 * daily_need / 24 / KCAL_PER_KG if satiety > 1 else 0))
     assert c.belly + (c.w - IDEAL) * KCAL_PER_KG == pytest.approx(initial_belly - daily_need / 24)
 
-    c.tick(NOW + 18 * 3600)
-    assert c.belly < need(c.w)
+    c.tick(NOW + 10 * 3600)
+    assert 0.30 < c.belly / need(c.w) < 1
     weight_after_digesting = c.w
-    c.tick(NOW + 19 * 3600)
+    c.tick(NOW + 11 * 3600)
     assert c.w == weight_after_digesting
 
 
@@ -162,9 +193,12 @@ def test_broken_state_readopts():
     assert Cat.from_dict({}, NOW).w == IDEAL
 
 
-def test_simulate_maintenance_is_stable():
-    pts = simulate(4.0, need(4.0), 60)
-    assert pts[-1]["w"] == pytest.approx(4.0, abs=0.01)
+def test_simulate_maintenance_depends_on_time_spent_below_thirty_percent():
+    # 起始飽食度是 1/3。等八小時才餵會低於 30%，每 45 分鐘補回消耗則維持在門檻以上。
+    spaced = simulate(4.0, need(4.0), 60, meals_per_day=3)
+    frequent = simulate(4.0, need(4.0), 60, meals_per_day=32)
+    assert spaced[-1]["w"] < 4.0
+    assert frequent[-1]["w"] == pytest.approx(4.0)
 
 
 def test_simulate_overfeeding_gains():

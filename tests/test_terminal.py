@@ -9,6 +9,7 @@ from concurrent.futures import Future
 from contextlib import nullcontext
 from os import terminal_size
 
+import numpy as np
 import pyte
 import pytest
 from pyte import modes
@@ -45,6 +46,88 @@ def test_claude_raster(tmp_path, monkeypatch, capsys):
     assert "\t" in caption
     assert len(cells) == 60 * 11 * 12
     assert hashlib.sha256(cells).hexdigest() == "c0ed20e4acef9da7ef089b2af88bb39c84368d59b669b9e36ef0c57d8f2be005"
+
+
+@pytest.mark.parametrize("custom_coat", [False, True])
+def test_terminal_color_updates_rendering_and_resets(custom_coat, tmp_path, monkeypatch, capsys):
+    from neko_terminal.appearance import Coat, save_coat
+
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    monkeypatch.setenv("NEKO_NOW", "1763370004")
+    appearance = Coat(main=0xDAB188, stripe=0x835544)
+    if custom_coat:
+        save_coat(appearance)
+
+    def frame_colors():
+        assert main(["raster", "60", "1"]) == 0
+        encoded = capsys.readouterr().out.splitlines()[2]
+        return np.frombuffer(base64.b64decode(encoded), dtype="<u4").reshape(-1, 3)[:, 1:]
+
+    original = frame_colors()
+    coat = original == (appearance.main if custom_coat else 0xF2A250)
+    assert coat.any()
+    assert main(["color", "#6699cc"]) == 0
+    capsys.readouterr()
+    assert main(["color"]) == 0
+    assert "#6699CC" in capsys.readouterr().out
+    recolored = frame_colors()
+    assert np.all(recolored[coat] == 0x6699CC)
+    if custom_coat:
+        stripes = original == appearance.stripe
+        assert stripes.any()
+        assert np.all(recolored[stripes] == appearance.stripe)
+    assert main(["color", "invalid"]) == 1
+    assert "六位" in capsys.readouterr().err
+    assert np.all(frame_colors()[coat] == 0x6699CC)
+    assert main(["color", "000000"]) == 0
+    capsys.readouterr()
+    assert np.all(frame_colors()[coat] == 0)
+    assert main(["color", "reset"]) == 0
+    assert ("#DAB188" if custom_coat else "預設橘色") in capsys.readouterr().out
+    assert np.array_equal(frame_colors(), original)
+
+
+def test_fullscreen_edit_cancel_and_reset_fur_color(tmp_path, monkeypatch):
+    from neko_terminal.colors import fur_color
+
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    monkeypatch.setenv("NEKO_NOW", "1700000000")
+    pane = tmp_path / "pane-term.json"
+    output = []
+
+    def inputs():
+        assert "f毛色" in output[-1]
+        yield b"f"
+        assert "設定毛色" in output[-1]
+        yield b"#6699cq\r"
+        assert "色碼無效" in output[-1]
+        assert fur_color() is None
+        yield b"\x7fc\r"
+        assert fur_color() == 0x6699CC
+        assert "8;2;102;153;204" in output[-1]
+        yield b"s"
+        yield b"freset"
+        assert "reset_" in output[-1]
+        yield b"\x1b"
+        assert "貓咪狀態" in output[-1]
+        assert fur_color() == 0x6699CC
+        yield b"s"
+        yield b"freset\r"
+        assert fur_color() is None
+        assert "8;2;242;162;80" in output[-1]
+        yield b"q"
+
+    keys = inputs()
+    monkeypatch.setattr(terminal.os, "get_terminal_size", lambda fd: terminal_size((40, 16)))
+    monkeypatch.setattr(terminal.os, "read", lambda fd, size: next(keys))
+    monkeypatch.setattr(terminal.select, "select", lambda *args: ([0], [], []))
+    monkeypatch.setattr(terminal, "raw_terminal", nullcontext)
+    monkeypatch.setattr(terminal, "emit", output.append)
+
+    terminal.fullscreen("小黑", pane)
+    assert not pane.exists()  # Typing action shortcuts in the prompt never starts an action.
 
 
 def test_interrupt_legacy_sleep_after_resize(tmp_path, monkeypatch):

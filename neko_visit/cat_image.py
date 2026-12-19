@@ -9,25 +9,26 @@ import numpy as np
 from PIL import Image
 
 from neko_terminal.animation import Frame
-from neko_terminal.scene import COLORS, NONE, bowl_layer, draw_ball, pixels
+from neko_terminal.scene import COLORS, NONE, bowl_layer, coat_colors, draw_ball, pixels
 
 
 def desktop_frame_x(frame_x: float, idle_salt: int, world_width: int) -> float:
     """Give each desktop cat its own resting position without changing its animation."""
-    offset = idle_salt % 81 - 40
-    home = world_width // 2
-    # Shorten the desktop stride while keeping the paw animation at its original cadence.
-    return max(17, min(world_width - 17, home + offset + (frame_x - home) * 0.875))
+    # Interpolate toward the resting position so the entire route fits on screen.
+    # Clipping individual frames would leave the cat running in place at the edges.
+    resting_x = world_width // 2 + idle_salt % 81 - 40
+    return 0.875 * frame_x + 0.125 * resting_x
 
 
-def cat_sprite(frame: Frame, width: int = 96, height: int = 64, scale: float = 2.0) -> Image.Image:
+
+def cat_sprite(frame: Frame, width: int = 96, height: int = 64, scale: float = 2.0, coat=None) -> Image.Image:
     local_frame = replace(frame, x=width / scale / 2)
-    chars = pixels(local_frame, width, height, scale)[0]
-    return _rgba(chars)
+    chars = pixels(local_frame, width, height, scale, coat)[0]
+    return _rgba(chars, coat_colors(coat))
 
 
-def _rgba(chars):
-    colors = COLORS[chars]
+def _rgba(chars, palette=COLORS):
+    colors = palette[chars]
     rgba = np.empty((*chars.shape, 4), dtype=np.uint8)
     rgba[:, :, 0] = (colors >> 16) & 255
     rgba[:, :, 1] = (colors >> 8) & 255
@@ -63,10 +64,11 @@ def _bowl_image(level, scale):
 class PlayBall:
     x: float
     lift: float  # Pixels above the ground at the default desktop zoom.
+    offset: float = 0  # Horizontal distance from the animation anchor in sprite pixels.
 
     def left(self, area_width, sprite_width=0, scale=1):
         center = self.x * (area_width - sprite_width) + sprite_width / 2
-        return round(center - 4 * scale)
+        return round(center + (self.offset - 4) * scale)
 
     def image(self, scale: int = 1):
         return _ball_image(scale)

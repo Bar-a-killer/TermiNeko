@@ -194,7 +194,7 @@ def test_home_shows_terminal_status_and_keeps_it_visible_during_visits(tmp_path,
         assert window.feed_button.isVisible() and not window.service_input.isVisible()
         assert "橘子" in window.nutrition_label.text() and "140%" in window.nutrition_label.text()
         assert window.activity_label.text()
-        assert not window.home_sprite.pixmap().isNull()
+        assert window.overlay.local is not None
         window.tabs.setCurrentWidget(window.visit_page)
         assert window.join_button.isVisible() and window.nutrition_label.isVisible()
         assert not window.service_input.isVisible()
@@ -227,7 +227,7 @@ def test_desktop_play_button_uses_shared_save_and_draws_ball(tmp_path, monkeypat
         window._update_local()
         assert isinstance(window.overlay.local_prop, PlayBall)
         assert window.overlay.local_prop.lift > 0
-        assert not window.home_prop.isHidden() and not window.home_prop.pixmap().isNull()
+        assert window.overlay.local_prop.image().getbbox() is not None
 
         previous = pane_path.read_bytes()
         window.play_button.click()
@@ -289,17 +289,17 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
     try:
         window.show()
         show_frame(window)
-        assert window.home_sprite.isVisible() and window.overlay.local is not None
+        assert window.overlay.local is not None
         window._start_connection(Invitation.create(), "owner", "wss://visit.example.org/visit")
         window._on_event({"type": "active"})
         window._on_event({"type": "ready"})
         network = window.network
         window.feed_button.click()
-        assert window.home_sprite.isHidden() and window.overlay.local is None
+        assert window.overlay.local is None
         assert network.stop_requested and window.role is None
         show_frame(window)
         assert window.local_image is None and window.overlay.local_prop is None
-        assert window.home_prop.isHidden() and "死亡" in window.nutrition_label.text()
+        assert "死亡" in window.nutrition_label.text()
         assert window.rebirth_button.isVisible() and not window.feed_button.isEnabled()
         assert not window.play_button.isEnabled() and not window.action_button.isEnabled()
     finally:
@@ -310,10 +310,10 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
     try:
         window.show()
         show_frame(window)
-        assert window.home_sprite.isHidden() and window.rebirth_button.isVisible()
+        assert window.overlay.local is None and window.rebirth_button.isVisible()
         window.rebirth_button.click()
         show_frame(window)
-        assert window.home_sprite.isVisible() and window.overlay.local is not None
+        assert window.overlay.local is not None
         assert window.rebirth_button.isHidden() and window.feed_button.isEnabled()
         assert window.action_button.isEnabled()
         assert not Store().load().dead
