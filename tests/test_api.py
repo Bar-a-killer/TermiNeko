@@ -79,7 +79,7 @@ def test_pet_and_log(client):
 
 
 def test_play_when_starving(client):
-    client.post("/cat/advance", json={"hours": 48})
+    client.post("/cat/advance", json={"hours": 12})
     r = client.post("/cat/play")
     assert r.status_code == 409
 

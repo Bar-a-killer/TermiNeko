@@ -39,7 +39,7 @@ def status(c: Cat, now: float | None = None) -> dict[str, Any]:
         "hunger_rate": c.hunger_rate,
         "appetite": c.appetite,
         "belly_kcal": round(c.belly, 1),
-        "belly_pct": 150.0 if c.dead else min(149.9, round(c.belly / nd * 100, 1)),
+        "belly_pct": min(150.0 if c.dead else 149.9, round(c.belly / nd * 100, 1)),
         "joy": round(c.joy, 1),
         "mood": c.mood().value,
         "face": c.face(),
@@ -57,11 +57,12 @@ def status(c: Cat, now: float | None = None) -> dict[str, Any]:
 
 def line(c: Cat) -> str:
     """一行狀態（tmux 狀態列用），例如 (^.^) 芝麻 3.99kg 肚子17%"""
+    pct = round(c.belly / need(c.w) * 100)
     if c.dead:
-        return f"{DEAD_LINE_PREFIX}{c.name} 肚子150%，等待重生"
+        return f"{DEAD_LINE_PREFIX}{c.name} 肚子{pct}%，等待重生"
     m = c.mood()
     face = "(>.<)!" if m == Mood.STARVING else f"({c.face()})"
-    return f"{face} {c.name} {c.w:.2f}kg 肚子{min(149, round(c.belly / need(c.w) * 100))}%"
+    return f"{face} {c.name} {c.w:.2f}kg 肚子{min(149, pct)}%"
 
 
 def _num(req: dict, key: str, default: float | None = None, lo: float = 0.0, hi: float = 1e9) -> float:
