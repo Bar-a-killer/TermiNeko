@@ -16,7 +16,8 @@ KCAL_PER_KG = 7000.0  # 體重每變化 1 kg 約等於 7000 kcal
 BELLY_CAPACITY = 1.5  # 肚子最多存每日需求的 150%
 FACTOR = 1.2  # 結紮成貓
 IDEAL = 4.0  # 理想體重（kg）
-FLOOR = IDEAL * 0.72  # 體重下限：太久沒回來，鄰居會幫忙餵
+FLOOR = IDEAL * 0.72  # 體重下限
+STARVATION_SECONDS = 24 * 3600  # 飽食度連續歸零多久會死亡
 LOG_LIMIT = 60  # 存檔時只保留最近幾筆紀錄
 DEFAULT_NAME = "TCSG12"  # 新領養的貓沒取名時叫這個
 
@@ -94,6 +95,7 @@ class Cat:
     dead: bool = False
     hunger_rate: int = 50  # 0–100，每次重生重新抽取，50 為原本的消耗速度
     appetite: int = 50  # 1–100，50 點時每口食物增加原本的飽食度
+    empty_seconds: float = 0.0  # 飽食度連續為零的秒數
 
     # ───────── 建立與存讀 ─────────
 
@@ -152,6 +154,7 @@ class Cat:
             dead=d.get("dead") is True,
             hunger_rate=int(min(max(f("hunger_rate", 50), 0), 100)),
             appetite=int(min(max(f("appetite", 50), 1), 100)),
+            empty_seconds=min(max(f("empty_seconds", 0.0), 0.0), STARVATION_SECONDS),
         )
         if not cat.dead and cat.belly >= BELLY_CAPACITY * need(cat.w):
             cat._die(cat.t)
@@ -174,6 +177,7 @@ class Cat:
             "dead": self.dead,
             "hunger_rate": self.hunger_rate,
             "appetite": self.appetite,
+            "empty_seconds": self.empty_seconds,
             "log": [list(e) for e in self.log[-LOG_LIMIT:]],
         }
 
@@ -190,18 +194,14 @@ class Cat:
     def note(self, msg: str, now: float | None = None) -> None:
         self.log.append((stamp(time.time() if now is None else now), msg))
 
-    def pass_time(self, dt: float, now: float | None = None) -> None:
+    def pass_time(self, dt: float, now: float | None = None, *, fast_forward: bool = False) -> None:
         """經過 dt 秒：消耗熱量、把過飽的熱量存成體重、降低心情。"""
         if self.dead:
             return
         n = time.time() if now is None else now
-        d = date_of(n)
-        if d != self.day:
-            self.day = d
-            self.fed_today = 0.0
-        days = dt / 86400.0
         daily_need = need(self.w)
-        burned = daily_need * self.burn_multiplier * days
+        daily_burn = daily_need * self.burn_multiplier
+        burned = daily_burn * (dt / 86400.0)
         surplus = self.belly - daily_need
         if surplus > 0.0 and burned > 0.0:
             # 過飽期間，消耗與儲存熱量的速率相同。
@@ -211,22 +211,41 @@ class Cat:
             stored = min(stored, max((surplus - extra_need) / 2.0, 0.0))
             self.w += stored / KCAL_PER_KG
             self.belly -= stored
-        self.belly -= burned
-        if self.belly < 0.0:
-            self.w += self.belly / KCAL_PER_KG
+        # 一次更新可能跨過肚子歸零和死亡兩個時間點。
+        seconds_to_empty = self.belly / daily_burn * 86400.0
+        seconds_to_death = seconds_to_empty + (STARVATION_SECONDS - self.empty_seconds)
+        elapsed = min(dt, seconds_to_death)
+        if elapsed >= seconds_to_empty:
+            empty = elapsed - seconds_to_empty
+            self.empty_seconds += empty
+            self.w -= daily_burn * (empty / 86400.0) / KCAL_PER_KG
             self.belly = 0.0
-        if self.w < FLOOR:
-            self.w = FLOOR
-            if days > 2.0:
-                self.note("你太久沒回來，鄰居幫忙餵了幾天", n)
-        self.joy = max(self.joy - 1.5 * dt / 3600.0, 0.0)
+        else:
+            self.belly = max(0.0, self.belly - burned)
+        self.w = max(FLOOR, self.w)
+
+        if fast_forward:
+            self.born -= elapsed
+        else:
+            n -= dt - elapsed
+        d = date_of(n)
+        if d != self.day:
+            self.day = d
+            self.fed_today = 0.0
+        self.joy = max(self.joy - 1.5 * elapsed / 3600.0, 0.0)
+        # 以微秒精度判斷，避免分次更新的浮點誤差讓死亡延到下一次更新。
+        if round(seconds_to_death - dt, 6) <= 0:
+            self.empty_seconds = STARVATION_SECONDS
+            self._die(n)
 
     def tick(self, now: float | None = None) -> None:
         """把真實時間算進去（上次計算到現在）。"""
         if self.dead:
             return
         n = time.time() if now is None else now
-        dt = max(n - self.t, 0.0)
+        if n <= self.t:
+            return
+        dt = n - self.t
         self.t = n
         self.pass_time(dt, n)
 
@@ -237,9 +256,12 @@ class Cat:
     def _die(self, now: float) -> None:
         self.dead = True
         self.t = now
-        self.belly = BELLY_CAPACITY * need(self.w)
         self.bowl_g = self.bowl_kcal = self.meal_g = self.meal_kcal = 0.0
-        self.note(f"{self.name} 飽食度達到 150%，因吃太撐而死亡。", now)
+        if self.belly == 0.0:
+            self.note(f"{self.name} 飽食度連續 24 小時為 0%，因飢餓而死亡。", now)
+        else:
+            self.belly = BELLY_CAPACITY * need(self.w)
+            self.note(f"{self.name} 飽食度達到 150%，因吃太撐而死亡。", now)
 
     def eat(self, kcal: float, now: float | None = None) -> float:
         """吃到容量上限時死亡，回傳這一口超出容量的 kcal。"""
@@ -249,6 +271,8 @@ class Cat:
         consumed = min(kcal, max(capacity - self.belly, 0.0) / multiplier)
         self.fed_today += consumed
         self.belly += kcal * multiplier
+        if self.belly > 0.0:
+            self.empty_seconds = 0.0
         if self.belly >= capacity:
             self._die(time.time() if now is None else now)
         return kcal - consumed
@@ -320,8 +344,9 @@ class Cat:
         """快轉時間（測試用）：年齡也跟著加。"""
         self.require_alive()
         dt = hours * 3600.0
-        self.pass_time(dt, now)
-        self.born -= dt
+        self.pass_time(dt, now, fast_forward=True)
+        if self.dead:
+            return self.log[-1][1]
         return f"快轉 {hours:g} 小時。"
 
     def rename(self, name: str, now: float | None = None) -> str:
@@ -390,13 +415,14 @@ def simulate(
     gap = 86400.0 / meals_per_day
     out = [{"day": 0, "w": round(c.w, 4), "bcs": c.bcs(), "need": round(need(c.w), 1), "dead": False}]
     for d in range(1, days + 1):
-        for _ in range(meals_per_day):
+        for meal in range(1, meals_per_day + 1):
+            meal_time = (d - 1) * 86400.0 + meal * gap
+            c.pass_time(gap, meal_time)
             if c.dead:
                 break
-            c.pass_time(gap, (d - 1) * 86400.0)
             portion = daily_kcal / meals_per_day
             if jitter:
                 portion *= 1.0 + rng.uniform(-jitter, jitter)
-            c.eat(portion, (d - 1) * 86400.0)
+            c.eat(portion, meal_time)
         out.append({"day": d, "w": round(c.w, 4), "bcs": c.bcs(), "need": round(need(c.w), 1), "dead": c.dead})
     return out

@@ -60,16 +60,17 @@ class Store:
 
     @contextmanager
     def edit(self, now: float | None = None, *, read_only: bool = False) -> Iterator[Cat]:
-        """讀出貓並算到現在。查詢只在首次領養或轉換舊存檔時寫回。"""
+        """讀出貓並算到現在。首次領養、轉換舊檔或死亡時，查詢也會存檔。"""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with exclusive_file_lock(self.path.with_suffix(".lock")):
             n = time.time() if now is None else now
             cat, needs_save = self._load(n)
+            was_dead = cat.dead
             cat.tick(n)
             # 碗裡有剩（舊版存檔），牠在你不在的時候吃掉了
             meal = cat.finish_bowl(n)
-            if cat.dead and (meal is not None or needs_save):
-                # 舊存檔可能在讀取時達到上限，即使接下來的操作被拒絕也要保存死亡。
+            if cat.dead and (not was_dead or needs_save):
+                # 即使接下來的操作被拒絕，也要先保存死亡。
                 self.save(cat)
                 needs_save = False
                 meal = None
