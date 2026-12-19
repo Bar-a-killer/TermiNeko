@@ -116,6 +116,33 @@ def test_old_save_at_capacity_stays_dead_after_time_passes(store):
     assert len(core.run({"op": "log"}, store, now=NOW + 86400)["log"]) == 2
 
 
+@pytest.mark.parametrize("op", ["line", "feed"])
+def test_offline_starvation_is_saved_on_first_access(store, op):
+    old = Cat.new("小黑", NOW).to_dict()
+    del old["empty_seconds"]
+    store.path.write_text(json.dumps(old), encoding="utf-8")
+    later = NOW + 3 * 86400
+    result = core.run({"op": op}, store, now=later)
+    assert result["ok"] == (op == "line")
+    saved = store.load(later)
+    assert saved.dead and saved.t == NOW + 32 * 3600
+    line = core.run({"op": "line"}, store, now=later)
+    assert "肚子0%" in line["message"] and line["cat"]["belly_pct"] == 0
+    assert "飢餓而死亡" in line["cat"]["last_log"]
+    assert len(saved.log) == 2
+    core.run({"op": "rebirth"}, store, now=later)
+    assert not store.load(later).dead and store.load(later).empty_seconds == 0
+
+
+def test_fast_forward_continues_saved_starvation_timer(store):
+    c = core.run({"op": "advance", "hours": 30}, store, now=NOW)["cat"]
+    assert c["belly_pct"] == 0 and not c["dead"]
+    reopened = Store(store.path)
+    assert not core.run({"op": "status"}, reopened, now=NOW + 3599)["cat"]["dead"]
+    dead = core.run({"op": "advance", "hours": 10}, reopened, now=NOW + 3600)["cat"]
+    assert dead["dead"] and dead["age_days"] == round(32 / 24, 2)
+
+
 def test_rebirth_traits_control_burn_and_feeding_after_reload(store):
     with patch("neko_api.model.random.randint", side_effect=[0, 100, 50, 1, 73, 50, 100, 73]) as roll:
         for rate, multiplier, appetite, meal_gain in [

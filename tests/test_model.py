@@ -31,10 +31,47 @@ def test_one_day_without_food_loses_weight():
 
 
 def test_weight_has_floor():
-    c = cat(belly=0.0)
-    c.pass_time(86400 * 365, NOW)
+    c = cat(w=FLOOR, belly=0.0)
+    c.tick(NOW + 3600)
     assert c.w == FLOOR
-    assert "鄰居" in c.log[-1][1]
+
+
+@pytest.mark.parametrize("rate,hours_to_empty", [(0, 16), (50, 8), (100, 8 / 1.5)])
+def test_starvation_starts_when_belly_reaches_zero(rate, hours_to_empty):
+    c = cat(hunger_rate=rate)
+    deadline = NOW + (hours_to_empty + 24) * 3600
+    c.tick(deadline - 1)
+    assert c.mood() is Mood.STARVING
+    c.tick(deadline)
+    assert c.dead and c.belly == 0 and c.t == deadline
+
+
+def test_only_eating_interrupts_starvation():
+    c = cat(belly=0.0)
+    c.tick(NOW + 23 * 3600)
+    c.put_in_bowl(FOODS["wet"], 4)
+    c.eat_from_bowl(0, c.t)
+    assert c.empty_seconds == 23 * 3600
+    c.finish_bowl(c.t)
+    c.play(c.t)  # 這一餐不到 6 kcal，玩球後又歸零。
+    deadline = c.t + 86400
+    c.tick(deadline - 1)
+    assert c.mood() is Mood.STARVING
+    c.tick(deadline)
+    assert c.dead
+
+
+def test_frequent_ticks_reach_the_same_starvation_deadline():
+    c = cat()
+    for hour in range(1, 33):
+        c.tick(NOW + hour * 3600)
+    assert c.dead and c.t == NOW + 32 * 3600
+
+
+def test_simulate_without_food_stops_at_starvation():
+    points = simulate(IDEAL, 0, 3)
+    assert [p["dead"] for p in points] == [False, False, True, True]
+    assert points[2]["w"] == points[3]["w"]
 
 
 @pytest.mark.parametrize("extra", [0, 700])
