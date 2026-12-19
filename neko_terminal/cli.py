@@ -1,6 +1,7 @@
-"""neko                      全螢幕的貓（s 切換狀態，q 離開）
+"""neko                      全螢幕的貓（s 切換狀態，f 改毛色，q 離開）
 neko shell                貓住在終端機的空白處（exit 離開）
 neko line                 印一行狀態
+neko color [RRGGBB|reset] 查看、設定或還原終端機貓咪毛色
 neko portrait             印出 Codex 對話的像素貓
 neko pane                 顯示共用動作的像素貓動畫
 neko feed [dry|wet|treat] 餵食
@@ -46,6 +47,19 @@ def dispatch(args):
 
     if cmd == "line":
         print(care.request("line")["message"])
+    elif cmd == "color":
+        from .appearance import load_coat
+        from .colors import apply_fur_color, fur_color
+
+        if len(args) > 2:
+            raise ValueError("用法：neko color [RRGGBB|reset]")
+        if len(args) == 2:
+            rgb = apply_fur_color(args[1])
+        else:
+            rgb = fur_color()
+        if rgb is None and (coat := load_coat()) is not None:
+            rgb = coat.main
+        print("終端機毛色：預設橘色" if rgb is None else f"終端機毛色：#{rgb:06X}")
     elif cmd == "do":
         print(act(arg(1, ""), number(2, 60), number(3, 1.0), care.name(), path))
     elif cmd == "feed":

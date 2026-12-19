@@ -18,5 +18,6 @@ __pycache__/
 state.json
 state.json.tmp
 state.lock
+*.fur-color
 pane.json
 pane-term.json
