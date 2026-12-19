@@ -14,6 +14,8 @@ from enum import Enum
 
 KCAL_PER_KG = 7000.0  # 體重每變化 1 kg 約等於 7000 kcal
 BELLY_CAPACITY = 1.5  # 肚子最多存每日需求的 150%
+LOW_SATIETY = 0.30  # 飽食度低於這個比例時開始減重
+SURPLUS_STORAGE_RATE = 1.10  # 過飽時每消耗 1 kcal，同時儲存 1.1 kcal
 FACTOR = 1.2  # 結紮成貓
 IDEAL = 4.0  # 理想體重（kg）
 FLOOR = IDEAL * 0.72  # 體重下限
@@ -195,7 +197,7 @@ class Cat:
         self.log.append((stamp(time.time() if now is None else now), msg))
 
     def pass_time(self, dt: float, now: float | None = None, *, fast_forward: bool = False) -> None:
-        """經過 dt 秒：消耗熱量、把過飽的熱量存成體重、降低心情。"""
+        """經過 dt 秒，依飽食度增減體重，並更新熱量與心情。"""
         if self.dead:
             return
         n = time.time() if now is None else now
@@ -204,25 +206,30 @@ class Cat:
         burned = daily_burn * (dt / 86400.0)
         surplus = self.belly - daily_need
         if surplus > 0.0 and burned > 0.0:
-            # 過飽期間，消耗與儲存熱量的速率相同。
-            stored = min(burned, surplus / 2.0)
+            storage_share = SURPLUS_STORAGE_RATE / (1.0 + SURPLUS_STORAGE_RATE)
+            stored = min(burned * SURPLUS_STORAGE_RATE, surplus * storage_share)
             # 增重也會提高每日需求，預留這部分熱量給 100% 的門檻。
             extra_need = need(self.w + stored / KCAL_PER_KG) - daily_need
-            stored = min(stored, max((surplus - extra_need) / 2.0, 0.0))
+            stored = min(stored, max(surplus - extra_need, 0.0) * storage_share)
             self.w += stored / KCAL_PER_KG
             self.belly -= stored
-        # 一次更新可能跨過肚子歸零和死亡兩個時間點。
+        # 一次更新可能跨過 30%、肚子歸零和死亡三個時間點。
+        need_before_loss = need(self.w)
+        seconds_to_low = max(0.0, (self.belly - LOW_SATIETY * need_before_loss) / daily_burn * 86400.0)
         seconds_to_empty = self.belly / daily_burn * 86400.0
         seconds_to_death = seconds_to_empty + (STARVATION_SECONDS - self.empty_seconds)
         elapsed = min(dt, seconds_to_death)
         if elapsed >= seconds_to_empty:
             empty = elapsed - seconds_to_empty
             self.empty_seconds += empty
-            self.w -= daily_burn * (empty / 86400.0) / KCAL_PER_KG
             self.belly = 0.0
         else:
             self.belly = max(0.0, self.belly - burned)
-        self.w = max(FLOOR, self.w)
+        low_seconds = max(0.0, elapsed - seconds_to_low)
+        self.w = max(FLOOR, self.w - daily_burn * (low_seconds / 86400.0) / KCAL_PER_KG)
+        if low_seconds and self.belly:
+            # 飽食度以目前體重的需求為基準，減重時保留剩餘比例和歸零時間。
+            self.belly *= need(self.w) / need_before_loss
 
         if fast_forward:
             self.born -= elapsed
