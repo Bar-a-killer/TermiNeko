@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from neko_terminal.animation import Frame
-from neko_terminal.scene import COLORS, NONE, bowl_layer, pixels
+from neko_terminal.scene import COLORS, NONE, bowl_layer, coat_colors, pixels
 
 
 def desktop_frame_x(frame_x: float, idle_salt: int, world_width: int) -> float:
@@ -20,14 +20,14 @@ def desktop_frame_x(frame_x: float, idle_salt: int, world_width: int) -> float:
     return max(17, min(world_width - 17, home + offset + (frame_x - home) * 0.875))
 
 
-def cat_sprite(frame: Frame, width: int = 96, height: int = 64, scale: float = 2.0) -> Image.Image:
+def cat_sprite(frame: Frame, width: int = 96, height: int = 64, scale: float = 2.0, coat=None) -> Image.Image:
     local_frame = replace(frame, x=width / scale / 2)
-    chars = pixels(local_frame, width, height, scale)[0]
-    return _rgba(chars)
+    chars = pixels(local_frame, width, height, scale, coat)[0]
+    return _rgba(chars, coat_colors(coat))
 
 
-def _rgba(chars):
-    colors = COLORS[chars]
+def _rgba(chars, palette=COLORS):
+    colors = palette[chars]
     rgba = np.empty((*chars.shape, 4), dtype=np.uint8)
     rgba[:, :, 0] = (colors >> 16) & 255
     rgba[:, :, 1] = (colors >> 8) & 255

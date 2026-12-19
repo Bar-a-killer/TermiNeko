@@ -13,7 +13,7 @@ PRIMITIVE = np.dtype(
         (name, "f8")
         for name in "ax ay az bx by bz r1 r2 zs blend side paw_x paw_y center_x center_y center_z radius".split()
     ]
-    + [("part", "i4")]
+    + [("part", "i4"), ("front", "?")]
 )
 
 
@@ -38,7 +38,7 @@ def primitives(p):
     def head(xy):
         return p.head + (xy * hk) * rotation
 
-    def add(a, z0, b, z1, r1, r2, zs, blend, part, side=0, paw=0j):
+    def add(a, z0, b, z1, r1, r2, zs, blend, part, side=0, paw=0j, front=False):
         start = (a.real, a.imag, z0)
         end = (b.real, b.imag, z1)
         center = (a + b) / 2
@@ -59,6 +59,7 @@ def primitives(p):
                 (z0 + z1) / 2,
                 radius,
                 part,
+                front,
             )
         )
 
@@ -81,10 +82,10 @@ def primitives(p):
         shoulder = p.chest + 0.7 - 0.5j
         withers = p.chest + complex(-0.6, p.chest_r * 0.8)
         elbow = joint(shoulder, wrist, 3, 3.2, -1)
-        add(withers, zs * 0.7, shoulder, zs, 1.15, 1.25, 1, 1, LEG, side, paw)
-        add(shoulder, zs, elbow, z, 1.2, 0.85, 1, 0.7, LEG, side, paw)
-        add(elbow, z, wrist, z, 0.74, 0.62, 1, 0.3, LEG, side, paw)
-        add(wrist, z, paw, z, 0.7, 0.72, 1, 0.3, LEG, side, paw)
+        add(withers, zs * 0.7, shoulder, zs, 1.15, 1.25, 1, 1, LEG, side, paw, front=True)
+        add(shoulder, zs, elbow, z, 1.2, 0.85, 1, 0.7, LEG, side, paw, front=True)
+        add(elbow, z, wrist, z, 0.74, 0.62, 1, 0.3, LEG, side, paw, front=True)
+        add(wrist, z, paw, z, 0.7, 0.72, 1, 0.3, LEG, side, paw, front=True)
     for side, paw in ((1, p.bnp), (-1, p.bfp)):
         z = side * 1.45
         hock = paw + p.hock
@@ -93,9 +94,9 @@ def primitives(p):
         add(haunch, z * 0.8, knee, z, 2.05, 1.05, 1, 1, LEG, side, paw)
         add(knee, z, hock, z, 0.78, 0.55, 1, 0.3, LEG, side, paw)
         add(hock, z, paw, z, 0.55, 0.66, 1, 0.3, LEG, side, paw)
-    for z, paw in ((1.15, p.fnp), (-1.15, p.ffp), (1.45, p.bnp), (-1.45, p.bfp)):
+    for z, paw, front in ((1.15, p.fnp, True), (-1.15, p.ffp, True), (1.45, p.bnp, False), (-1.45, p.bfp, False)):
         center = paw + 0.35 + 0.15j
-        add(center - 0.3, z, center + 0.3, z, 0.85, 0.85, 1, 0.3, LEG, 0, paw)
+        add(center - 0.3, z, center + 0.3, z, 0.85, 0.85, 1, 0.3, LEG, 0, paw, front=front)
     wrap = clamp((p.tail_t.real - p.hip.real) / 4) * 2.9
     base = p.hip + complex(-p.hip_r * 0.85, 0.4)
     curve = []

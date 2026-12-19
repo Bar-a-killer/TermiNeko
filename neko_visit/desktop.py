@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 
 from neko_api.store import default_path
 from neko_terminal.animation import act, read_pane, state
+from neko_terminal.appearance import load_coat
 from neko_terminal.care import StatusLine, request
 
 from .desktop_platform import capture_bounds, desktop_error, discover_wallpaper, register_windows_protocol
@@ -292,6 +293,7 @@ class VisitWindow(QMainWindow):
         self.visitor_image: Image.Image | None = None
         self.positions = CatPositions()
         self.pool = ThreadPoolExecutor(max_workers=1)
+        self.coat = load_coat()
         self.nutrition = StatusLine()
         self.dead = False
         self.next_nutrition_check = 0.0
@@ -340,6 +342,9 @@ class VisitWindow(QMainWindow):
         self.rebirth_button.hide()
         controls.addWidget(self.rebirth_button)
 
+        appearance = QPushButton("自訂外觀")
+        appearance.clicked.connect(self._edit_coat)
+        controls.addWidget(appearance)
         home_layout.addLayout(controls)
 
         self.visit_page = QWidget()
@@ -431,9 +436,10 @@ class VisitWindow(QMainWindow):
         slider.setAccessibleName("桌面貓咪大小")
         slider.setRange(MIN_CAT_PERCENT, MAX_CAT_PERCENT)
         slider.setMinimumWidth(200)
+        stored_size = self.settings.value("desktop_cat_size", 100)
         try:
-            saved_size = int(self.settings.value("desktop_cat_size", 100))
-        except (TypeError, ValueError):
+            saved_size = int(stored_size) if isinstance(stored_size, (int, float, str, bytes)) else 100
+        except (ValueError, OverflowError):
             saved_size = 100
         slider.setValue(saved_size)
         self.overlay.cat_size_percent = slider.value()
@@ -662,6 +668,13 @@ class VisitWindow(QMainWindow):
         else:
             self.status_label.setText("貓咪重生了！")
 
+    def _edit_coat(self):
+        from .coat_editor import CoatEditor
+
+        editor = CoatEditor(self, self.coat)
+        if editor.exec():
+            self.coat = editor.coat
+
     def _submit_render(self, refresh: bool = False) -> Future:
         return self.pool.submit(self._render_local, self.cat_density, refresh)
 
@@ -687,7 +700,7 @@ class VisitWindow(QMainWindow):
             bowl = FoodBowl(anchor, (frame.bowl[0] - meal.x) * 2, frame.bowl[1])
         x = desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
         return (
-            cat_sprite(frame, SPRITE_WIDTH * density, SPRITE_HEIGHT * density, scale=2 * density),
+            cat_sprite(frame, SPRITE_WIDTH * density, SPRITE_HEIGHT * density, scale=2 * density, coat=self.coat),
             x,
             frame.caption,
             self.nutrition.text,
