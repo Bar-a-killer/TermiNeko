@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -342,6 +343,21 @@ class VisitWindow(QMainWindow):
         self.play_button = QPushButton("陪貓玩球")
         self.play_button.clicked.connect(lambda: self._care("play", "play"))
         controls.addWidget(self.play_button)
+        self.action_button = QPushButton("更多動作")
+        menu = QMenu(self.action_button)
+        for label, animation in (
+            ("叫貓", "call"),
+            ("跳躍", "jump"),
+            ("哄睡", "nap"),
+            ("喚醒", "wake"),
+            ("抬頭看你", "look"),
+            ("洗臉", "paw"),
+            ("打瞌睡", "doze"),
+        ):
+            action = menu.addAction(label)
+            action.triggered.connect(lambda checked=False, key=animation: self._care("status", key))
+        self.action_button.setMenu(menu)
+        controls.addWidget(self.action_button)
         self.rebirth_button = QPushButton("讓貓咪重生")
         self.rebirth_button.clicked.connect(lambda: self._care("rebirth", "jump"))
         self.rebirth_button.hide()
@@ -626,37 +642,40 @@ class VisitWindow(QMainWindow):
     def _care(self, operation: str, animation: str) -> None:
         try:
             result = request(operation)
+            cat = result["cat"]
+            name = cat["name"]
+            dead = cat.get("dead", False)
+            if dead:
+                message = "貓咪已死亡。"
+            else:
+                message = act(
+                    animation,
+                    WORLD_WIDTH,
+                    1,
+                    name,
+                    default_path().with_name("pane.json"),
+                    idle_salt=self.idle_salt,
+                    movement_speed=MOVEMENT_SPEED,
+                )
         except ValueError as exc:
             self.status_label.setText(str(exc))
             return
         except OSError as exc:
             self._show_error("無法更新貓咪狀態，請確認存檔後再試。", str(exc))
             return
-        cat = result["cat"]
-        name = cat["name"]
-        dead = cat.get("dead", False)
-        if not dead:
-            act(
-                animation,
-                WORLD_WIDTH,
-                1,
-                name,
-                default_path().with_name("pane.json"),
-                idle_salt=self.idle_salt,
-                movement_speed=MOVEMENT_SPEED,
-            )
         if dead != self.dead:
             self._set_dead(dead)
             # 忽略操作前已在背景繪製的舊畫格。
             if self.render_future is not None:
                 self.render_future.cancel()
             self.render_future = self._submit_render(refresh=True)
-        self.status_label.setText(result.get("message") or f"{name} 很高興。")
+        self.status_label.setText(result.get("message") or message)
 
     def _set_dead(self, dead: bool) -> None:
         self.dead = dead
         self.feed_button.setEnabled(not dead)
         self.pet_button.setEnabled(not dead)
+        self.action_button.setEnabled(not dead)
         self.play_button.setEnabled(not dead)
         self.invite_button.setEnabled(not dead)
         self.rebirth_button.setVisible(dead)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import runpy
 import sys
 from pathlib import Path
@@ -237,6 +238,30 @@ def test_desktop_play_button_uses_shared_save_and_draws_ball(tmp_path, monkeypat
         app.processEvents()
 
 
+def test_desktop_action_menu_starts_cli_animations(tmp_path, monkeypatch):
+    from neko_terminal.animation import MESSAGES
+    from neko_visit import desktop
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        actions = {item.text(): item for item in window.action_button.menu().actions()}
+        name = desktop.request("status")["cat"]["name"]
+        for label, key in (
+            ("叫貓", "call"), ("跳躍", "jump"), ("哄睡", "nap"), ("喚醒", "wake"),
+            ("抬頭看你", "look"), ("洗臉", "paw"), ("打瞌睡", "doze"),
+        ):
+            actions[label].trigger()
+            assert json.loads((tmp_path / "pane.json").read_text())["act"] == key
+            assert window.status_label.text() == MESSAGES[key].format(name)
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch):
     from neko_api.model import need
     from neko_api.store import Store
@@ -276,7 +301,7 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
         assert window.local_image is None and window.overlay.local_prop is None
         assert window.home_prop.isHidden() and "死亡" in window.nutrition_label.text()
         assert window.rebirth_button.isVisible() and not window.feed_button.isEnabled()
-        assert not window.play_button.isEnabled()
+        assert not window.play_button.isEnabled() and not window.action_button.isEnabled()
     finally:
         window.close()
         app.processEvents()
@@ -290,6 +315,7 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
         show_frame(window)
         assert window.home_sprite.isVisible() and window.overlay.local is not None
         assert window.rebirth_button.isHidden() and window.feed_button.isEnabled()
+        assert window.action_button.isEnabled()
         assert not Store().load().dead
     finally:
         window.close()
