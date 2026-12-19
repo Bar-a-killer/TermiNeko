@@ -38,6 +38,8 @@ PALETTE = {
     "h": 0xD49955,
     "r": 0xE0483C,
     "R": 0xFF9A8A,
+    "v": 0xBD3936,
+    "q": 0x913032,
 }
 COLORS = np.full(256, NONE, dtype=np.uint32)
 for char, color in PALETTE.items():
@@ -57,6 +59,29 @@ def art(layer, k, x, top, rows):
             if char != ".":
                 x0, x1 = floor((x + i) * k), floor((x + i + 1) * k)
                 layer[max(0, y0) : max(0, min(h, y1)), max(0, x0) : max(0, min(w, x1))] = ord(char)
+
+
+def draw_ball(layer, k, x, height):
+    h, w = layer.shape
+    diameter = max(2, floor(4 * k + 0.5))
+    radius = diameter / 2
+    left = floor(x * k - radius + 0.5)
+    top = h - floor(height * k + 0.5) - diameter
+    x0, x1 = max(0, left), min(w, left + diameter)
+    y0, y1 = max(0, top), min(h, top + diameter)
+    if x0 >= x1 or y0 >= y1:
+        return
+
+    # Sample the visible hemisphere at screen-pixel centers, lit from the upper left.
+    rows, cols = np.ogrid[y0:y1, x0:x1]
+    dx = (cols + 0.5 - left - radius) / radius
+    dy = (rows + 0.5 - top - radius) / radius
+    depth_sq = 1 - dx**2 - dy**2
+    light = 0.65 * np.sqrt(np.maximum(depth_sq, 0)) - 0.45 * dx - 0.6 * dy
+    colors = np.select([light > 0.89, light >= 0.4, light >= 0.05], [ord("R"), ord("r"), ord("v")], default=ord("q"))
+    inside = depth_sq >= 0
+    patch = layer[y0:y1, x0:x1]
+    patch[inside] = colors[inside]
 
 
 def bowl_layer(cat, k, x, level):
@@ -130,8 +155,7 @@ def scene(frame, w, h, k, t):
     else:
         layer = cat
     if frame.ball:
-        bx, height = frame.ball
-        art(layer, k, floor(bx + 0.5) - 1, 3 + floor(height + 0.5), [".rr.", "rRrr", ".rr."])
+        draw_ball(layer, k, *frame.ball)
     top, bottom = COLORS[layer[::2]], COLORS[layer[1::2]]
     cells = np.empty((h // 2, w, 3), dtype="<u4")
     cells[:, :, 0] = np.where(top != NONE, 0x2580, np.where(bottom != NONE, 0x2584, 32))
