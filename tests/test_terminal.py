@@ -231,7 +231,10 @@ def test_fullscreen_feeding_updates_saved_belly(key, tmp_path, monkeypatch):
         fed = run({"op": "status"})["cat"]
         assert fed["fed_today_kcal"] == 38
         assert f"肚子{round(fed['belly_pct'])}%" in output[-1]
-        monkeypatch.setenv("NEKO_NOW", str(start + script.t))
+        yield key + key
+        second = read_pane(pane, 80)
+        assert second.start == end < start + script.t
+        monkeypatch.setenv("NEKO_NOW", str(end + second.script.marks["eat1"]))
         yield b"x"
         yield b"q"
 
@@ -247,7 +250,7 @@ def test_fullscreen_feeding_updates_saved_belly(key, tmp_path, monkeypatch):
 
     after = run({"op": "status"})["cat"]
     assert after["belly_pct"] > before["belly_pct"]
-    assert after["fed_today_kcal"] == 38
+    assert after["fed_today_kcal"] == 76
     assert json.loads(pane.read_text())["act"] == "eat"
 
 
@@ -299,6 +302,43 @@ def test_fullscreen_status_toggle_during_meal(external_core, tmp_path, monkeypat
     monkeypatch.setattr(terminal, "emit", pyte.Stream(screen).feed)
     monkeypatch.setattr(terminal, "scene", lambda *args: [])
     terminal.fullscreen(cat["name"], pane)
+
+
+@pytest.mark.parametrize(("key", "alias", "action", "gain"), [(b"p", b"2", "pet", 3), (b"b", b"3", "play", 18)])
+def test_fullscreen_repeated_action_waits_for_animation(tmp_path, monkeypatch, key, alias, action, gain):
+    from neko_api.core import run
+
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    initial_joy = run({"op": "status"})["cat"]["joy"]
+    pane = tmp_path / "pane.json"
+    start = 1700000000
+    monkeypatch.setenv("NEKO_NOW", str(start))
+
+    def inputs():
+        yield key
+        duration = read_pane(pane, 80).script.t
+        monkeypatch.setenv("NEKO_NOW", str(start + duration / 2))
+        yield alias
+        assert run({"op": "status"})["cat"]["joy"] == initial_joy + gain
+        assert read_pane(pane, 80).start == start
+        yield b"j" + alias
+        assert json.loads(pane.read_text())["act"] == "jump"
+        monkeypatch.setenv("NEKO_NOW", str(start + duration))
+        yield alias
+        assert json.loads(pane.read_text())["act"] == action
+        assert run({"op": "status"})["cat"]["joy"] == min(100, initial_joy + 2 * gain)
+        yield b"q"
+
+    keys = inputs()
+    monkeypatch.setattr(terminal.os, "get_terminal_size", lambda fd: terminal_size((80, 24)))
+    monkeypatch.setattr(terminal.os, "read", lambda fd, size: next(keys))
+    monkeypatch.setattr(terminal.select, "select", lambda *args: ([0], [], []))
+    monkeypatch.setattr(terminal, "raw_terminal", nullcontext)
+    monkeypatch.setattr(terminal, "emit", lambda text: None)
+    monkeypatch.setattr(terminal, "scene", lambda *args: [])
+    monkeypatch.setattr(terminal.StatusLine, "get", lambda self, **kwargs: "")
+    terminal.fullscreen("小黑", pane)
 
 
 def test_fullscreen_narrow_pane_redraw_stays_on_first_row(monkeypatch):
@@ -404,6 +444,31 @@ def test_successful_feed_clears_old_output_after_three_seconds(monkeypatch, caps
     monkeypatch.setattr(shell.StatusLine, "get", lambda self: "肚子49%")
     monkeypatch.setattr(shell.Overlay, "frame", lambda *args: "")
     shell.session(1, 10, 40, 5, "小黑", None)
+
+
+def test_shell_food_keys_have_independent_cooldowns(monkeypatch):
+    keys = iter([b"\x1d1", b"\x1d1", b"\x1d2", b"\x1d1", b""])
+    ticks = iter([0.0, 1.0, 2.0, 5.0, 6.0])
+    foods = []
+
+    def submit(worker, fn, food, path):
+        foods.append(food)
+        done = Future()
+        done.set_result("完成")
+        return done
+
+    monkeypatch.setattr(shell.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(shell.select, "select", lambda *args: ([0], [], []))
+    monkeypatch.setattr(shell.os, "get_terminal_size", lambda fd: terminal_size((40, 5)))
+    monkeypatch.setattr(shell.os, "read", lambda fd, size: next(keys))
+    monkeypatch.setattr(shell.os, "tcgetpgrp", lambda fd: 1)
+    monkeypatch.setattr(shell, "raw_terminal", nullcontext)
+    monkeypatch.setattr(shell, "emit", lambda text: None)
+    monkeypatch.setattr(shell.ThreadPoolExecutor, "submit", submit)
+    monkeypatch.setattr(shell.StatusLine, "get", lambda self: "")
+    monkeypatch.setattr(shell.Overlay, "frame", lambda *args: "")
+    shell.session(1, 10, 40, 5, "小黑", None)
+    assert foods == ["dry", "wet", "dry"]
 
 
 def test_status_refresh_after_feeding_with_external_core(tmp_path, monkeypatch):

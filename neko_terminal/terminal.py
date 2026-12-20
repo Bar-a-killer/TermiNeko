@@ -10,7 +10,7 @@ from functools import lru_cache
 
 from wcwidth import wcswidth, wcwidth
 
-from .animation import act, fit_scale, now, read_pane, start_action, state, world_width
+from .animation import MESSAGES, fit_scale, now, read_pane, start_action, state, world_width
 from .care import StatusLine, rebirth, request
 from .colors import apply_fur_color
 from .scene import NONE, scene
@@ -131,6 +131,7 @@ def status_panel(status, cols, rows):
 def fullscreen(name, path):
     status = StatusLine()
     meal_started = None
+    ready_at = {}
     zoom = 1.0
     message, until = "", 0.0
     show_status = False
@@ -237,21 +238,30 @@ def fullscreen(name, path):
                         elif show_status:
                             continue
                         elif status.dead and ch in "rR":
+                            if now() < ready_at.get("rebirth", 0):
+                                continue
                             message = rebirth(path)
                             until = now() + 3
                             status.invalidate()
+                            ready_at["rebirth"] = now() + 5
                         elif ch in actions and not status.dead and fits:
-                            if actions[ch] == "eat":
-                                if meal_started is not None:
-                                    continue
-                                try:
-                                    meal_started = start_action("eat", w, k, path)
-                                    message = f"{name} 準備吃飯。"
-                                except (OSError, ValueError) as exc:
-                                    message = str(exc)
-                            else:
-                                meal_started = None
-                                message = act(actions[ch], w, k, name, path)
+                            what = actions[ch]
+                            if now() < ready_at.get(what, 0) or (what == "eat" and meal_started is not None):
+                                continue
+                            try:
+                                if what in ("pet", "play"):
+                                    message = request(what)["message"]
+                                    status.invalidate()
+                                else:
+                                    message = f"{name} 準備吃飯。" if what == "eat" else MESSAGES[what].format(name)
+                                started = start_action(what, w, k, path)
+                                pane = read_pane(path, world_width(w, k))
+                                if pane is not None and pane.start == started:
+                                    duration = pane.script.marks["eat1"] if what == "eat" else pane.script.t
+                                    ready_at[what] = started + duration
+                                meal_started = started if what == "eat" else None
+                            except (OSError, ValueError) as exc:
+                                message = str(exc)
                             until = now() + 3
                         elif ch in "+=":
                             zoom = min(4, zoom * 1.25)
