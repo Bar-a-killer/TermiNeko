@@ -462,6 +462,7 @@ def session(pid, master, cols, rows, name, path):
     pending_care = clear_at = None
     message, last_bar = "", None
     rebirth_pending = False
+    care_ready_at = {}
     until = next_frame = next_fg = 0.0
     with raw_terminal(), ThreadPoolExecutor(max_workers=1) as worker:
         try:
@@ -493,10 +494,14 @@ def session(pid, master, cols, rows, name, path):
                             armed = False
                             if 49 <= b <= 51 and pending_care is None:
                                 food = ("dry", "wet", "treat")[b - 49]
+                                if t < care_ready_at.get(food, 0):
+                                    continue
                                 pending_care = worker.submit(feed, food, path)
                                 rebirth_pending = False
                                 clear_at = None
                             elif b in b"rR" and pending_care is None:
+                                if t < care_ready_at.get("rebirth", 0):
+                                    continue
                                 pending_care = worker.submit(rebirth, path)
                                 rebirth_pending = True
                                 clear_at = None
@@ -548,6 +553,7 @@ def session(pid, master, cols, rows, name, path):
                         message = str(exc)
                         until = t + 4
                     else:
+                        care_ready_at["rebirth" if rebirth_pending else food] = t + 5
                         if rebirth_pending:
                             message, until = result, t + 4
                         else:
