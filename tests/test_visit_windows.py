@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import runpy
 import sys
 from pathlib import Path
@@ -193,10 +194,69 @@ def test_home_shows_terminal_status_and_keeps_it_visible_during_visits(tmp_path,
         assert window.feed_button.isVisible() and not window.service_input.isVisible()
         assert "橘子" in window.nutrition_label.text() and "140%" in window.nutrition_label.text()
         assert window.activity_label.text()
-        assert not window.home_sprite.pixmap().isNull()
+        assert window.overlay.local is not None
         window.tabs.setCurrentWidget(window.visit_page)
         assert window.join_button.isVisible() and window.nutrition_label.isVisible()
         assert not window.service_input.isVisible()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_desktop_play_button_uses_shared_save_and_draws_ball(tmp_path, monkeypatch):
+    from neko_api.store import Store
+    from neko_visit import desktop
+    from neko_visit.cat_image import PlayBall
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    pane_path = tmp_path / "pane.json"
+    try:
+        window.play_button.click()
+        assert "抓到球" in window.status_label.text()
+        with Store().edit() as cat:
+            assert sum(message == "玩了球" for _, message in cat.log) == 1
+            cat.belly = 0
+        pane = desktop.read_pane(pane_path, desktop.WORLD_WIDTH)
+        monkeypatch.setattr(desktop, "time", SimpleNamespace(time=lambda: pane.start + 0.1, monotonic=lambda: 100))
+        window._update_local()
+        window.render_future.result(timeout=120)
+        window._update_local()
+        assert isinstance(window.overlay.local_prop, PlayBall)
+        assert window.overlay.local_prop.lift > 0
+        assert window.overlay.local_prop.image().getbbox() is not None
+
+        previous = pane_path.read_bytes()
+        window.play_button.click()
+        assert "先餵牠" in window.status_label.text()
+        assert pane_path.read_bytes() == previous
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_desktop_action_menu_starts_cli_animations(tmp_path, monkeypatch):
+    from neko_terminal.animation import MESSAGES
+    from neko_visit import desktop
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "state.json"))
+    monkeypatch.delenv("NEKO_CORE", raising=False)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        actions = {item.text(): item for item in window.action_button.menu().actions()}
+        name = desktop.request("status")["cat"]["name"]
+        for label, key in (
+            ("叫貓", "call"), ("跳躍", "jump"), ("哄睡", "nap"), ("喚醒", "wake"),
+            ("抬頭看你", "look"), ("洗臉", "paw"), ("打瞌睡", "doze"),
+        ):
+            actions[label].trigger()
+            assert json.loads((tmp_path / "pane.json").read_text())["act"] == key
+            assert window.status_label.text() == MESSAGES[key].format(name)
     finally:
         window.close()
         app.processEvents()
@@ -229,18 +289,19 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
     try:
         window.show()
         show_frame(window)
-        assert window.home_sprite.isVisible() and window.overlay.local is not None
+        assert window.overlay.local is not None
         window._start_connection(Invitation.create(), "owner", "wss://visit.example.org/visit")
         window._on_event({"type": "active"})
         window._on_event({"type": "ready"})
         network = window.network
         window.feed_button.click()
-        assert window.home_sprite.isHidden() and window.overlay.local is None
+        assert window.overlay.local is None
         assert network.stop_requested and window.role is None
         show_frame(window)
-        assert window.local_image is None and window.overlay.local_bowl is None
-        assert window.home_bowl.isHidden() and "死亡" in window.nutrition_label.text()
+        assert window.local_image is None and window.overlay.local_prop is None
+        assert "死亡" in window.nutrition_label.text()
         assert window.rebirth_button.isVisible() and not window.feed_button.isEnabled()
+        assert not window.play_button.isEnabled() and not window.action_button.isEnabled()
     finally:
         window.close()
         app.processEvents()
@@ -249,11 +310,12 @@ def test_dead_cat_disappears_until_rebirth_button_clicked(tmp_path, monkeypatch)
     try:
         window.show()
         show_frame(window)
-        assert window.home_sprite.isHidden() and window.rebirth_button.isVisible()
+        assert window.overlay.local is None and window.rebirth_button.isVisible()
         window.rebirth_button.click()
         show_frame(window)
-        assert window.home_sprite.isVisible() and window.overlay.local is not None
+        assert window.overlay.local is not None
         assert window.rebirth_button.isHidden() and window.feed_button.isEnabled()
+        assert window.action_button.isEnabled()
         assert not Store().load().dead
     finally:
         window.close()

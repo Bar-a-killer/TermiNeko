@@ -82,3 +82,29 @@ def test_editor_customizes_template_and_commits_only_on_apply(tmp_path, monkeypa
     reopened.presets.setCurrentText("暹羅重點色")
     reopened.reject()
     assert load_coat() == editor.coat
+
+
+def test_home_appearance_button_opens_editor_and_applies_coat(tmp_path, monkeypatch):
+    from neko_visit import desktop
+    from neko_visit.coat_editor import CoatEditor
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("NEKO_STATE", str(tmp_path / "cat.json"))
+
+    def choose_coat(editor):
+        editor.presets.setCurrentText("黑貓白襪")
+        editor.apply_coat()
+        return editor.result()
+
+    monkeypatch.setattr(CoatEditor, "exec", choose_coat)
+    app = desktop.QApplication.instance() or desktop.QApplication([])
+    window = desktop.VisitWindow()
+    try:
+        home = window.tabs.widget(0)
+        button = next(button for button in home.findChildren(desktop.QPushButton) if button.text() == "自訂外觀")
+        button.click()
+        assert window.coat == load_coat() == PRESETS["黑貓白襪"]
+        assert home.findChild(desktop.QWidget, "catStage") is None
+    finally:
+        window.close()
+        app.processEvents()

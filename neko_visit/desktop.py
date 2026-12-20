@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -50,7 +51,7 @@ from .ipc import InviteReceiver, send_to_running
 from .preview import CatPositions, PreviewReceipt, VisitPreview
 
 if TYPE_CHECKING:
-    from .cat_image import FoodBowl
+    from .cat_image import FoodBowl, PlayBall
     from .client import VisitConnection
     from .crypto import Invitation
 
@@ -184,8 +185,8 @@ class CatOverlay(QWidget):
         self.local_x = 0.5
         self.visitor: QPixmap | None = None
         self.visitor_x = 0.5
-        self.local_bowl: FoodBowl | None = None
-        self.visitor_bowl: FoodBowl | None = None
+        self.local_prop: FoodBowl | PlayBall | None = None
+        self.visitor_prop: FoodBowl | PlayBall | None = None
         self.local_away = False
         self.sharing = False
 
@@ -194,26 +195,30 @@ class CatOverlay(QWidget):
         height = round(SPRITE_HEIGHT * self.cat_size_percent / 100)
         return QRect(round(x * self.width()) - width // 2, self.height() - height, width, height)
 
-    def bowl_rect(self, bowl: FoodBowl) -> QRect:
-        width, height = bowl.image().size
+    def prop_rect(self, prop: FoodBowl | PlayBall) -> QRect:
+        width, height = prop.image().size
         scale = self.cat_size_percent / 100
         width, height = round(width * scale), round(height * scale)
-        return QRect(bowl.left(self.width(), scale=scale), self.height() - height, width, height)
+        return QRect(
+            prop.left(self.width(), scale=scale), self.height() - height - round(prop.lift * scale), width, height
+        )
 
-    def update_sprite(self, pixmap: QPixmap, x: float, bowl: FoodBowl | None = None, *, visitor: bool = False) -> None:
+    def update_sprite(
+        self, pixmap: QPixmap, x: float, prop: FoodBowl | PlayBall | None = None, *, visitor: bool = False
+    ) -> None:
         previous, previous_x = (self.visitor, self.visitor_x) if visitor else (self.local, self.local_x)
-        old_bowl = self.visitor_bowl if visitor else self.local_bowl
+        old_prop = self.visitor_prop if visitor else self.local_prop
         if visitor:
-            self.visitor_bowl = bowl
+            self.visitor_prop = prop
             self.visitor, self.visitor_x = pixmap, x
         else:
-            self.local_bowl = bowl
+            self.local_prop = prop
             self.local, self.local_x = pixmap, x
             if self.local_away:
                 return
-        for prop in (old_bowl, bowl):
-            if prop is not None:
-                self.update(self.bowl_rect(prop))
+        for changed in (old_prop, prop):
+            if changed is not None:
+                self.update(self.prop_rect(changed))
         if previous is not None:
             self.update(self.sprite_rect(previous_x))
         self.update(self.sprite_rect(x))
@@ -225,9 +230,9 @@ class CatOverlay(QWidget):
             painter.drawPixmap(self.sprite_rect(self.local_x), self.local)
         if self.visitor is not None:
             painter.drawPixmap(self.sprite_rect(self.visitor_x), self.visitor)
-        for bowl in (None if self.local_away else self.local_bowl, self.visitor_bowl):
-            if bowl is not None:
-                painter.drawPixmap(self.bowl_rect(bowl), _pixmap(bowl.image()))
+        for prop in (None if self.local_away else self.local_prop, self.visitor_prop):
+            if prop is not None:
+                painter.drawPixmap(self.prop_rect(prop), _pixmap(prop.image()))
         if self.sharing:
             painter.fillRect(8, 8, 272, 34, QColor(155, 24, 24, 230))
             painter.setPen(QColor("white"))
@@ -320,32 +325,41 @@ class VisitWindow(QMainWindow):
         home = QWidget()
         self.tabs.addTab(home, "我的貓")
         home_layout = QVBoxLayout(home)
-        self.cat_stage = QWidget()
-        self.cat_stage.setObjectName("catStage")
-        self.cat_stage.setStyleSheet("#catStage { background: #1e1b27; border-bottom: 3px solid #805d48; }")
-        home_layout.addWidget(self.cat_stage, 1)
-        self.home_sprite = QLabel(self.cat_stage)
-        self.home_sprite.setFixedSize(SPRITE_WIDTH * 2, SPRITE_HEIGHT * 2)
-        self.home_sprite.setScaledContents(True)
-        self.home_bowl = QLabel(self.cat_stage)
-        self.home_bowl.setScaledContents(True)
-        self.home_bowl.hide()
-        controls = QHBoxLayout()
+        home_layout.setContentsMargins(24, 24, 24, 24)
+        home_layout.setSpacing(12)
         self.feed_button = QPushButton("餵我的貓")
         self.feed_button.clicked.connect(lambda: self._care("feed", "eat"))
-        controls.addWidget(self.feed_button)
+        home_layout.addWidget(self.feed_button)
         self.pet_button = QPushButton("摸我的貓")
         self.pet_button.clicked.connect(lambda: self._care("pet", "pet"))
-        controls.addWidget(self.pet_button)
+        home_layout.addWidget(self.pet_button)
+        self.play_button = QPushButton("陪貓玩球")
+        self.play_button.clicked.connect(lambda: self._care("play", "play"))
+        home_layout.addWidget(self.play_button)
+        self.action_button = QPushButton("更多動作")
+        menu = QMenu(self.action_button)
+        for label, animation in (
+            ("叫貓", "call"),
+            ("跳躍", "jump"),
+            ("哄睡", "nap"),
+            ("喚醒", "wake"),
+            ("抬頭看你", "look"),
+            ("洗臉", "paw"),
+            ("打瞌睡", "doze"),
+        ):
+            action = menu.addAction(label)
+            action.triggered.connect(lambda checked=False, key=animation: self._care("status", key))
+        self.action_button.setMenu(menu)
+        home_layout.addWidget(self.action_button)
         self.rebirth_button = QPushButton("讓貓咪重生")
         self.rebirth_button.clicked.connect(lambda: self._care("rebirth", "jump"))
         self.rebirth_button.hide()
-        controls.addWidget(self.rebirth_button)
+        home_layout.addWidget(self.rebirth_button)
 
         appearance = QPushButton("自訂外觀")
         appearance.clicked.connect(self._edit_coat)
-        controls.addWidget(appearance)
-        home_layout.addLayout(controls)
+        home_layout.addWidget(appearance)
+        home_layout.addStretch()
 
         self.visit_page = QWidget()
         self.tabs.addTab(self.visit_page, "拜訪")
@@ -625,44 +639,48 @@ class VisitWindow(QMainWindow):
     def _care(self, operation: str, animation: str) -> None:
         try:
             result = request(operation)
-        except (ValueError, OSError) as exc:
+            cat = result["cat"]
+            name = cat["name"]
+            dead = cat.get("dead", False)
+            if dead:
+                message = "貓咪已死亡。"
+            else:
+                message = act(
+                    animation,
+                    WORLD_WIDTH,
+                    1,
+                    name,
+                    default_path().with_name("pane.json"),
+                    idle_salt=self.idle_salt,
+                    movement_speed=MOVEMENT_SPEED,
+                )
+        except ValueError as exc:
+            self.status_label.setText(str(exc))
+            return
+        except OSError as exc:
             self._show_error("無法更新貓咪狀態，請確認存檔後再試。", str(exc))
             return
-        cat = result["cat"]
-        name = cat["name"]
-        dead = cat.get("dead", False)
-        if not dead:
-            act(
-                animation,
-                WORLD_WIDTH,
-                1,
-                name,
-                default_path().with_name("pane.json"),
-                idle_salt=self.idle_salt,
-                movement_speed=MOVEMENT_SPEED,
-            )
         if dead != self.dead:
             self._set_dead(dead)
             # 忽略操作前已在背景繪製的舊畫格。
             if self.render_future is not None:
                 self.render_future.cancel()
             self.render_future = self._submit_render(refresh=True)
-        self.status_label.setText(result.get("message") or f"{name} 很高興。")
+        self.status_label.setText(result.get("message") or message)
 
     def _set_dead(self, dead: bool) -> None:
         self.dead = dead
         self.feed_button.setEnabled(not dead)
         self.pet_button.setEnabled(not dead)
+        self.action_button.setEnabled(not dead)
+        self.play_button.setEnabled(not dead)
         self.invite_button.setEnabled(not dead)
         self.rebirth_button.setVisible(dead)
-        self.home_sprite.setVisible(not dead)
         if dead:
             if self.role == "owner":
                 self._end_visit()
-            self.local_image = self.overlay.local = self.overlay.local_bowl = None
+            self.local_image = self.overlay.local = self.overlay.local_prop = None
             self.overlay.update()
-            self.home_sprite.clear()
-            self.home_bowl.hide()
             self.activity_label.clear()
             self.status_label.setText("貓咪已死亡。按「讓貓咪重生」可讓牠回來。")
         else:
@@ -680,8 +698,8 @@ class VisitWindow(QMainWindow):
 
     def _render_local(
         self, density: int, refresh: bool = False
-    ) -> tuple[Image.Image | None, float, str, str, FoodBowl | None]:
-        from .cat_image import FoodBowl, cat_sprite, desktop_frame_x
+    ) -> tuple[Image.Image | None, float, str, str, FoodBowl | PlayBall | None]:
+        from .cat_image import FoodBowl, PlayBall, cat_sprite, desktop_frame_x
 
         if refresh or time.monotonic() >= self.next_nutrition_check:
             if refresh:
@@ -692,19 +710,24 @@ class VisitWindow(QMainWindow):
             return None, 0.5, "", self.nutrition.text, None
         pane = read_pane(default_path().with_name("pane.json"), WORLD_WIDTH)
         frame = state(pane, time.time(), WORLD_WIDTH, idle_salt=self.idle_salt, movement_speed=MOVEMENT_SPEED)
-        bowl = None
+        prop: FoodBowl | PlayBall | None = None
         if frame.bowl is not None:
             # Use the eating pose as the anchor on every surface, regardless of screen width.
             meal = state(pane, pane.start + pane.script.marks["eat0"], WORLD_WIDTH)
             anchor = desktop_frame_x(meal.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
-            bowl = FoodBowl(anchor, (frame.bowl[0] - meal.x) * 2, frame.bowl[1])
+            prop = FoodBowl(anchor, (frame.bowl[0] - meal.x) * 2, frame.bowl[1])
+        elif frame.ball is not None and frame.ball_anchor is not None:
+            anchor_x, offset = frame.ball_anchor
+            prop = PlayBall(
+                desktop_frame_x(anchor_x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH, frame.ball[1] * 2, offset * 2
+            )
         x = desktop_frame_x(frame.x, self.idle_salt, WORLD_WIDTH) / WORLD_WIDTH
         return (
             cat_sprite(frame, SPRITE_WIDTH * density, SPRITE_HEIGHT * density, scale=2 * density, coat=self.coat),
             x,
             frame.caption,
             self.nutrition.text,
-            bowl,
+            prop,
         )
 
     def _update_local(self) -> None:
@@ -714,7 +737,7 @@ class VisitWindow(QMainWindow):
         if not self.render_future.done():
             return
         try:
-            self.local_image, self.positions.local, caption, nutrition, bowl = self.render_future.result()
+            self.local_image, self.positions.local, caption, nutrition, prop = self.render_future.result()
         except Exception as exc:
             self._show_error("貓咪畫面暫時無法更新。", str(exc))
         else:
@@ -723,23 +746,7 @@ class VisitWindow(QMainWindow):
                 self._set_dead(dead)
             if self.local_image is not None:
                 sprite = _pixmap(self.local_image)
-                self.overlay.update_sprite(sprite, self.positions.local, bowl)
-            if self.local_image is not None and self.tabs.currentIndex() == 0:
-                self.home_sprite.setPixmap(sprite)
-                self.home_sprite.move(
-                    round(self.positions.local * (self.cat_stage.width() - self.home_sprite.width())),
-                    self.cat_stage.height() - self.home_sprite.height() - 3,
-                )
-                self.home_bowl.setVisible(bowl is not None)
-                if bowl is not None:
-                    image = bowl.image(scale=2)
-                    self.home_bowl.setPixmap(_pixmap(image))
-                    self.home_bowl.setGeometry(
-                        bowl.left(self.cat_stage.width(), self.home_sprite.width(), 2),
-                        self.cat_stage.height() - image.height - 3,
-                        image.width,
-                        image.height,
-                    )
+                self.overlay.update_sprite(sprite, self.positions.local, prop)
             if self.nutrition.error:
                 if self.nutrition_label.text() != "暫時無法讀取貓咪狀態":
                     self._log(self.nutrition.error)
@@ -760,8 +767,13 @@ class VisitWindow(QMainWindow):
                 if wire_image.size != (SPRITE_WIDTH, SPRITE_HEIGHT):
                     wire_image = wire_image.resize((SPRITE_WIDTH, SPRITE_HEIGHT), Image.Resampling.NEAREST)
                 message = {"type": "cat", "image": _encode_image(wire_image, "PNG"), "x": self.positions.local}
-                if bowl is not None:
-                    message["bowl"] = [bowl.x, bowl.offset, bowl.level]
+                from .cat_image import FoodBowl, PlayBall
+
+                if isinstance(prop, PlayBall):
+                    message["ball"] = [prop.x, prop.lift]
+                    message["ball_offset"] = prop.offset
+                elif isinstance(prop, FoodBowl):
+                    message["bowl"] = [prop.x, prop.offset, prop.level]
                 self.cat_pending = self.network.send(message)
         self.render_future = self._submit_render()
 
@@ -796,9 +808,9 @@ class VisitWindow(QMainWindow):
             if self.local_image is not None:
                 add_sprite(self.local_image, self.overlay.sprite_rect(self.positions.local))
             add_sprite(self.visitor_image, visitor_rect)
-            for bowl in (self.overlay.local_bowl, self.overlay.visitor_bowl):
-                if bowl is not None:
-                    add_sprite(bowl.image(), self.overlay.bowl_rect(bowl))
+            for prop in (self.overlay.local_prop, self.overlay.visitor_prop):
+                if prop is not None:
+                    add_sprite(prop.image(), self.overlay.prop_rect(prop))
         try:
             frame = self.preview.frame(
                 self.wallpaper,
@@ -913,15 +925,23 @@ class VisitWindow(QMainWindow):
                 if not math.isfinite(position):
                     raise ValueError("貓咪位置不正確")
                 self.positions.visitor = max(0.0, min(1.0, position))
-                bowl = None
+                prop: FoodBowl | PlayBall | None = None
                 if message.get("bowl") is not None:
                     x, offset, level = map(float, message["bowl"])
                     if not (0 <= x <= 1 and -320 <= offset <= 320 and 0 <= level <= 1):
                         raise ValueError("飯碗位置不正確")
                     from .cat_image import FoodBowl
 
-                    bowl = FoodBowl(x, offset, level)
-                self.overlay.update_sprite(_pixmap(image), self.positions.visitor, bowl, visitor=True)
+                    prop = FoodBowl(x, offset, level)
+                elif message.get("ball") is not None:
+                    from .cat_image import PlayBall
+
+                    x, lift = map(float, message["ball"])
+                    offset = float(message.get("ball_offset", 0))
+                    if not (0 <= x <= 1 and 0 <= lift <= 16 and -320 <= offset <= 320):
+                        raise ValueError("球的位置不正確")
+                    prop = PlayBall(x, lift, offset)
+                self.overlay.update_sprite(_pixmap(image), self.positions.visitor, prop, visitor=True)
             elif message.get("type") == "share_state" and self.role == "owner":
                 revision = int(message["revision"])
                 sharing = message["sharing"]
@@ -954,7 +974,7 @@ class VisitWindow(QMainWindow):
         self.overlay.local_away = False
         self.overlay.local_x = self.positions.local
         self.overlay.visitor = None
-        self.overlay.visitor_bowl = None
+        self.overlay.visitor_prop = None
         self.overlay.update()
         self.visitor_image = None
         self.invitation = None

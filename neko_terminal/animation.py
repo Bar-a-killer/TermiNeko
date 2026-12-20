@@ -105,6 +105,7 @@ class Frame:
     twist: float = 0
     bowl: tuple | None = None
     ball: tuple | None = None
+    ball_anchor: tuple | None = None
 
     def origin(self):
         return {"n": NODES.index(self.node), "p": self.core.array(), "x": self.x, "f": self.f}
@@ -326,6 +327,7 @@ def action(act, origin, width):
         sc.push(0.45, KEYS["Air"], "Air", px, ff, "Still", 3.0, True)
         sc.go("Crouch")
         sc.go("Stand")
+        sc.catch_x = sc.x
         sc.caption = "抓到球了"
         sc.go("Sit")
         sc.go("Happy")
@@ -486,7 +488,13 @@ def state(pane, t, width, *, idle_salt=0, movement_speed=1.0):
             if sc.ball is not None:
                 start, end = sc.ball
                 u = min(elapsed / 1.6, 1)
-                x = start + (end - start) * (1 - (1 - u) ** 2)
+                travel = 1 - (1 - u) ** 2
+                x = start + (end - start) * travel
+                # Desktop sprites keep their own pixel scale on different-sized screens.
+                # Move the ball between paw-relative anchors at release and catch.
+                origin_x = sc.segments[0].x0
+                anchor = origin_x + (sc.catch_x - origin_x) * travel
+                st.ball_anchor = fit(anchor), x - anchor
                 st.ball = clamp(fit(x), 4, width - 4), 8 * (1 - u) ** 1.5 * abs(cos(u * 2.5 * pi))
             return st
         anchor = pane.start + sc.t
