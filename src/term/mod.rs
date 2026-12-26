@@ -15,6 +15,7 @@ pub mod scene;
 pub mod shell;
 #[cfg(unix)]
 pub mod terminal;
+pub mod text;
 #[cfg(unix)]
 pub mod tty;
 pub mod vt;

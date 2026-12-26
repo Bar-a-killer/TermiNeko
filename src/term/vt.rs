@@ -336,7 +336,7 @@ impl Screen {
         for ch in text.chars() {
             let g = if self.shifted { self.g1_graphics } else { self.g0_graphics };
             let ch = if g { graphics(ch) } else { ch };
-            let width = super::tty::char_width(ch);
+            let width = super::text::char_width(ch);
             let combining = width == 0 && unicode_width::UnicodeWidthChar::width(ch) == Some(0) && !ch.is_control();
             if self.cursor.x == self.columns {
                 if self.autowrap {
