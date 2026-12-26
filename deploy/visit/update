@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+repo=https://github.com/Bar-a-killer/TermiNeko
+sha=$(git ls-remote --exit-code "$repo.git" refs/heads/deploy/visit-service | cut -f1)
+[[ $sha =~ ^[a-f0-9]{40}$ ]]
+live=localhost/termineko-visit:live
+candidate="localhost/termineko-visit:$sha"
+previous=$(podman image inspect --format '{{.Id}}' "$live" 2>/dev/null || true)
+if [[ -n $previous ]] && [[ $(podman image inspect --format '{{.Id}}' "$candidate" 2>/dev/null || true) == "$previous" ]]; then
+    exit 0
+fi
+
+tmpdir=$(mktemp -d)
+trap 'rm -rf -- "$tmpdir"' EXIT
+cd "$tmpdir"
+url="$repo/releases/download/visit-service-$sha"
+status=$(curl -sSL --retry 2 --max-time 30 -o visit-service.sha256 -w '%{http_code}' "$url/visit-service.sha256")
+if [[ $status == 404 ]]; then
+    echo "Waiting for a tested image for $sha"
+    exit 0
+fi
+[[ $status == 200 ]]
+curl -fsSL --retry 2 --max-time 240 -o visit-service.tar.gz "$url/visit-service.tar.gz"
+sha256sum --strict --check visit-service.sha256
+config=$(tar -xOzf visit-service.tar.gz manifest.json | python3 -c 'import json,sys; [image] = json.load(sys.stdin); print(image["Config"].split("/")[-1].removesuffix(".json"))')
+[[ $config =~ ^[a-f0-9]{64}$ ]]
+podman load -i visit-service.tar.gz
+# Older Podman imports the archive's tag without its repository name.
+podman tag "$config" "$candidate"
+podman tag "$candidate" "$live"
+if systemctl --user restart termineko-visit.service && curl -fsS --retry 12 --retry-delay 1 --retry-all-errors --max-time 2 http://127.0.0.1:8765/health; then
+    echo "Installed $sha"
+    exit 0
+fi
+if [[ -n $previous ]]; then
+    podman tag "$previous" "$live"
+    systemctl --user restart termineko-visit.service
+    echo "Restored previous image" >&2
+fi
+exit 1

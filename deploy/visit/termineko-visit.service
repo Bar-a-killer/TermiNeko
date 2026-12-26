@@ -1,0 +1,11 @@
+[Unit]
+Description=TermiNeko visit service
+
+[Service]
+ExecStart=/usr/bin/podman run --rm --name termineko-visit --cap-drop=all --security-opt=no-new-privileges --read-only -p 127.0.0.1:8765:8765 localhost/termineko-visit:live
+ExecStop=/usr/bin/podman stop -t 10 termineko-visit
+Restart=on-failure
+RestartSec=4
+
+[Install]
+WantedBy=default.target

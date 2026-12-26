@@ -3,27 +3,31 @@
 一隻用真實營養學規則養的貓。時間是真的在走：你不餵牠，牠會餓、會瘦；餵太多，牠會胖。
 牠住在你的終端機空白處，也會在 Claude Code 的輸入框上方陪 Claude 工作。
 
-| 部分 | 語言 | 做什麼 |
-|---|---|---|
-| `neko_api/` | Python | **所有計算和紀錄**：營養模型、心情、體重、紀錄、存檔（`state.json`）、`neko-core` 指令、HTTP API、體重模擬 |
-| `src/` | Rust | **只有畫面和終端機互動**：像素貓動畫、`neko shell`、Claude Code 外掛用的畫面 |
-| `mod/` | TypeScript | Claude Code 外掛：輸入框上方的貓 |
+全部以 Rust 寫成，一個 crate 產生以下執行檔：
 
-Rust 不自己算任何營養，都透過 `neko-core` 問 Python。所以終端機、Claude Code、HTTP API 看到的永遠是同一隻貓，所有寫入都經過同一個檔案鎖。
+| 執行檔 | 做什麼 |
+|---|---|
+| `neko-core` | **所有計算和紀錄**：營養模型、心情、體重、紀錄、存檔（`state.json`） |
+| `neko` | 像素貓動畫、`neko shell`、Claude Code／Codex 外掛用的畫面 |
+| `neko-api` | HTTP API 與體重模擬 |
+| `neko-visit-service` | 雙人拜訪的連線服務（WebSocket 訊號與加密中繼） |
+| `neko-visit` | Windows 桌面拜訪程式（`--features desktop`） |
+
+`mod/` 是 Claude Code 外掛（TypeScript），`codex/` 是 Codex 外掛。終端機、Claude Code、HTTP API 都讀寫同一份存檔，所有寫入都經過同一個檔案鎖，看到的永遠是同一隻貓。
 
 ---
 
 ## 快速開始
 
-需要 [Rust](https://rustup.rs/) 和 Python 3.10 以上（有 [uv](https://github.com/astral-sh/uv) 會自動用它）。
+需要 [Rust](https://rustup.rs/)。
 
 ```bash
 make            # 列出所有指令
-make shell      # 開一個 shell，貓住在終端機的空白處（第一次會自動編譯、建 .venv）
+make shell      # 開一個 shell，貓住在終端機的空白處（第一次會自動編譯）
 make install    # 裝到 ~/.local/bin，之後在哪裡都能直接打 neko shell
 ```
 
-新領養的貓預設叫 **TCSG12**，改名：`.venv/bin/neko-core rename 小黑`。
+新領養的貓預設叫 **TCSG12**，改名：`target/release/neko-core rename 小黑`。
 
 ---
 
@@ -39,7 +43,7 @@ neko shell        # 或 make shell；exit 離開
 - 輸出一碰到貓那塊，那塊立刻還給你；不急的時候（例如游標靠近）貓會走過去、跳過去換位置。
 - vim、less 這類全螢幕程式執行時貓先躲起來。
 - 最下面一列是貓的狀態：`(^.^) TCSG12 3.99kg 肚子47%`。
-- 餵食：**Alt+1** 乾糧、**Alt+2** 濕食、**Alt+3** 零食（畫面上不顯示按鈕）。也可以執行 `neko feed dry|wet|treat`。
+- 餵食：先按 **Ctrl+]**，再按 **1** 乾糧、**2** 濕食、**3** 零食；**R** 讓過世的貓重生。也可以執行 `neko feed dry|wet|treat`。
 
 ### Claude Code 外掛
 
@@ -112,11 +116,11 @@ neko feed wet     # 餵食（dry 乾糧 10 克、wet 濕食 40 克、treat 零�
 
 ---
 
-## Python 核心
+## 核心
 
 ### neko-core
 
-終端機版靠這個指令跟 Python 講話，你也可以自己用：
+終端機版和外掛都透過這個指令讀寫存檔，你也可以自己用：
 
 ```bash
 neko-core status          # 狀態（JSON）
@@ -162,61 +166,52 @@ $ curl -s -X POST localhost:8000/simulate -H 'Content-Type: application/json' \
 
 API 預設只聽 `127.0.0.1`，而且沒有驗證；要對外開放的話請自己加上驗證。
 
-### 在 Python 裡直接用
+### 拜訪
 
-```python
-from neko_api.model import FOODS, need, simulate
-from neko_api.store import Store
-
-print(need(4.0))                      # 237.6 kcal/天
-
-with Store().edit() as cat:           # 讀檔 → 算到現在 → 修改 → 存回
-    print(cat.feed(FOODS["dry"], 15))
-
-points = simulate(start_w=4.0, daily_kcal=260, days=180)
+```bash
+make visit-service              # ws://127.0.0.1:8765/visit，健康檢查 /health
+make desktop                    # 編譯 Windows 桌面拜訪程式
 ```
+
+桌面程式讓貓住在 Windows 桌面最下方，也能帶貓去朋友的桌面拜訪。部署方式見 [deploy/visit](deploy/visit/README.md)，多人版設計見 [docs/multiplayer-visits.md](docs/multiplayer-visits.md)。
 
 ---
 
 ## 開發
 
 ```bash
-make test       # Python 測試（Rust 測試：cargo test）
-make fmt        # 整理格式（rustfmt、ruff）
-make check      # 全部檢查一次：格式、clippy、ruff、測試、外掛驗證
-make clean      # 刪掉編譯產物和快取
+make test       # cargo test（含桌面程式）
+make fmt        # 整理格式（rustfmt）
+make check      # 全部檢查一次：格式、clippy、測試、外掛驗證
+make clean      # 刪掉編譯產物
 ```
 
 | 環境變數 | 用途 |
 |---|---|
 | `NEKO_STATE` | 存檔位置（預設 `~/neko/state.json`；`pane.json` 等動畫狀態放在同一個資料夾） |
-| `NEKO_CORE` | `neko-core` 在哪（預設依序找這個 repo 的 `.venv/bin/neko-core`、`PATH`） |
+| `NEKO_CORE` | 外部 `neko-core` 指令（預設使用 `neko` 內建的核心） |
 | `NEKO_BIN` | Claude Code 外掛用的 `neko` 執行檔（預設 `<repo>/target/release/neko`） |
-| `NEKO_ASSETS` | 外觀資料覆蓋檔（JSON）。逐層合併到內建的 `assets/cat.json`，只需包含要修改的項目；格式錯誤時輸出警告並使用內建資料 |
 | `NEKO_LOG` | neko shell 把貓換位置的原因寫到這個檔案（除錯用） |
+| `NEKO_VISIT_SERVICE` | 桌面程式預設的拜訪服務位址（建置時設定會內嵌到執行檔） |
+| `NEKO_VISIT_STUN` | 拜訪直連使用的 STUN 伺服器 |
+| `NEKO_VISIT_WALLPAPER` | 接待時使用的桌布圖片（預設讀取 Windows 桌布） |
 
 ### 專案結構
 
 ```
 .
-├── neko_api/            Python：所有計算和紀錄
-│   ├── model.py         營養模型、心情、吃飯的規則 + 模擬
-│   ├── store.py         讀寫 state.json（原子寫入 + 檔案鎖）
-│   ├── core.py          每個操作（餵食、摸摸、改名…）和狀態格式
-│   ├── cli.py           neko-core 指令
-│   └── server.py        FastAPI 路由
-├── src/                 Rust：只有畫面和終端機互動
-│   ├── main.rs          指令列
-│   ├── assets.rs        載入外觀資料（assets/cat.json + NEKO_ASSETS）
-│   ├── core.rs          呼叫 neko-core
-│   ├── pix.rs           像素畫的貓：動作劇本、畫圖、全螢幕版
-│   └── shell.rs         neko shell：pty、找空白處、讓位、狀態列
-├── assets/cat.json      外觀資料：顏色、明暗、小圖、姿勢骨架、姿勢轉換（編譯時嵌入）
+├── src/
+│   ├── api/             營養模型、存檔（原子寫入 + 檔案鎖）、操作、neko-core、HTTP API
+│   ├── term/            像素貓：姿勢、動作劇本、繪製、全螢幕版、neko shell（pty、終端機模擬、讓位）
+│   ├── visit/           拜訪：加密、連線服務、用戶端（WebRTC）、房主交接、桌面程式
+│   └── bin/             各執行檔的進入點
+├── assets/              API 文件（openapi.json）、桌面圖示
 ├── mod/                 Claude Code 外掛（hooks/register.tsx）
-├── tests/               pytest
+├── codex/               Codex 外掛
+├── deploy/visit/        拜訪服務的容器與 systemd 設定
+├── packaging/           Windows 打包腳本
 ├── Makefile
-├── Cargo.toml
-└── pyproject.toml
+└── Cargo.toml
 ```
 
 ## 授權

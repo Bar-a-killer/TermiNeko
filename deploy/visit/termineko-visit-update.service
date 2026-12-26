@@ -1,0 +1,7 @@
+[Unit]
+Description=Install the tested TermiNeko visit service image
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/lib/termineko-visit/update
+TimeoutStartSec=10min

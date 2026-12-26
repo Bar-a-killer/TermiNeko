@@ -1,0 +1,891 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "neko API",
+  "description": "住在終端機裡的貓。和終端機版共用 state.json，時間是真的在走。",
+  "version": "0.2.0"
+ },
+ "paths": {
+  "/cat": {
+   "get": {
+    "tags": [
+     "cat"
+    ],
+    "summary": "貓現在的狀態",
+    "operationId": "get_cat_cat_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CatStatus"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/cat/log": {
+   "get": {
+    "tags": [
+     "cat"
+    ],
+    "summary": "最近的紀錄（新的在後）",
+    "operationId": "get_log_cat_log_get",
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 60,
+       "minimum": 1,
+       "default": 20,
+       "title": "Limit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/LogEntry"
+         },
+         "title": "Response Get Log Cat Log Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/cat/feed": {
+   "post": {
+    "tags": [
+     "actions"
+    ],
+    "summary": "餵食",
+    "operationId": "feed_cat_feed_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FeedRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ActionResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/cat/pet": {
+   "post": {
+    "tags": [
+     "actions"
+    ],
+    "summary": "摸摸（心情 +3）",
+    "operationId": "pet_cat_pet_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ActionResult"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/cat/play": {
+   "post": {
+    "tags": [
+     "actions"
+    ],
+    "summary": "丟球（心情 +18，消耗 6 kcal）",
+    "operationId": "play_cat_play_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ActionResult"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "貓餓壞了不想玩"
+     }
+    }
+   }
+  },
+  "/cat/rename": {
+   "post": {
+    "tags": [
+     "actions"
+    ],
+    "summary": "改名",
+    "operationId": "rename_cat_rename_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RenameRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ActionResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/cat/advance": {
+   "post": {
+    "tags": [
+     "debug"
+    ],
+    "summary": "快轉時間（測試用）",
+    "operationId": "advance_cat_advance_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdvanceRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ActionResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/cat/rebirth": {
+   "post": {
+    "tags": [
+     "actions"
+    ],
+    "summary": "讓貓咪重生",
+    "operationId": "rebirth_cat_rebirth_post",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ActionResult"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/cat/adopt": {
+   "post": {
+    "tags": [
+     "debug"
+    ],
+    "summary": "重新領養（目前這隻會離開）",
+    "operationId": "adopt_cat_adopt_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdoptRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ActionResult"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "沒有 confirm"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/foods": {
+   "get": {
+    "tags": [
+     "info"
+    ],
+    "summary": "食物種類",
+    "operationId": "foods_foods_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/FoodInfo"
+         },
+         "type": "array",
+         "title": "Response Foods Foods Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/nutrition": {
+   "get": {
+    "tags": [
+     "info"
+    ],
+    "summary": "某個體重一天該吃多少",
+    "operationId": "nutrition_nutrition_get",
+    "parameters": [
+     {
+      "name": "weight",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "number",
+       "maximum": 15,
+       "exclusiveMinimum": 0.5,
+       "description": "體重（kg）",
+       "title": "Weight"
+      },
+      "description": "體重（kg）"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Nutrition"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/simulate": {
+   "post": {
+    "tags": [
+     "info"
+    ],
+    "summary": "模擬固定餵法下的體重變化（不影響存檔）",
+    "operationId": "sim_simulate_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SimRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/SimPoint"
+         },
+         "type": "array",
+         "title": "Response Sim Simulate Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "ActionResult": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "cat": {
+      "$ref": "#/components/schemas/CatStatus"
+     }
+    },
+    "type": "object",
+    "required": [
+     "message",
+     "cat"
+    ],
+    "title": "ActionResult"
+   },
+   "AdoptRequest": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 12
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "confirm": {
+      "type": "boolean",
+      "title": "Confirm",
+      "description": "必須是 true，目前這隻貓會被取代",
+      "default": false
+     }
+    },
+    "type": "object",
+    "title": "AdoptRequest"
+   },
+   "AdvanceRequest": {
+    "properties": {
+     "hours": {
+      "type": "number",
+      "maximum": 720.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Hours",
+      "description": "快轉幾小時"
+     }
+    },
+    "type": "object",
+    "required": [
+     "hours"
+    ],
+    "title": "AdvanceRequest"
+   },
+   "CatStatus": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "dead": {
+      "type": "boolean",
+      "title": "Dead"
+     },
+     "weight_kg": {
+      "type": "number",
+      "title": "Weight Kg",
+      "description": "體重"
+     },
+     "ideal_kg": {
+      "type": "number",
+      "title": "Ideal Kg",
+      "description": "理想體重"
+     },
+     "bcs": {
+      "type": "integer",
+      "title": "Bcs",
+      "description": "體態分數 1–9，5 是理想"
+     },
+     "need_kcal": {
+      "type": "number",
+      "title": "Need Kcal",
+      "description": "目前體重一天消耗多少 kcal"
+     },
+     "hunger_rate": {
+      "type": "integer",
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Hunger Rate",
+      "description": "飢餓消耗度，數值越高，飽食度下降越快"
+     },
+     "appetite": {
+      "type": "integer",
+      "maximum": 100.0,
+      "minimum": 1.0,
+      "title": "Appetite",
+      "description": "食慾，數值越高，同一份食物增加的飽食度越少"
+     },
+     "belly_kcal": {
+      "type": "number",
+      "title": "Belly Kcal",
+      "description": "肚子裡還有多少 kcal"
+     },
+     "belly_pct": {
+      "type": "number",
+      "title": "Belly Pct",
+      "description": "飽食度百分比（以目前體重的基準每日熱量為 100%）"
+     },
+     "joy": {
+      "type": "number",
+      "title": "Joy",
+      "description": "心情 0–100"
+     },
+     "mood": {
+      "type": "string",
+      "title": "Mood",
+      "description": "starving / hungry / full / bored / happy / ok / dead"
+     },
+     "face": {
+      "type": "string",
+      "title": "Face"
+     },
+     "fed_today_kcal": {
+      "type": "number",
+      "title": "Fed Today Kcal"
+     },
+     "age_days": {
+      "type": "number",
+      "title": "Age Days",
+      "description": "領養幾天了"
+     },
+     "bowl_g": {
+      "type": "number",
+      "title": "Bowl G"
+     },
+     "body": {
+      "type": "string",
+      "title": "Body",
+      "description": "體態：過瘦 / 偏瘦 / 理想 / 過重 / 肥胖"
+     },
+     "belly_hours": {
+      "type": "number",
+      "title": "Belly Hours",
+      "description": "肚子裡的熱量還能撐幾小時"
+     },
+     "need_dry_g": {
+      "type": "number",
+      "title": "Need Dry G",
+      "description": "一天的需求換算成乾糧幾克"
+     },
+     "need_formula": {
+      "type": "string",
+      "title": "Need Formula",
+      "description": "每日需求的算式"
+     },
+     "last_log": {
+      "type": "string",
+      "title": "Last Log",
+      "description": "最新一筆紀錄"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "dead",
+     "weight_kg",
+     "ideal_kg",
+     "bcs",
+     "need_kcal",
+     "hunger_rate",
+     "appetite",
+     "belly_kcal",
+     "belly_pct",
+     "joy",
+     "mood",
+     "face",
+     "fed_today_kcal",
+     "age_days",
+     "bowl_g",
+     "body",
+     "belly_hours",
+     "need_dry_g",
+     "need_formula",
+     "last_log"
+    ],
+    "title": "CatStatus"
+   },
+   "FeedRequest": {
+    "properties": {
+     "food": {
+      "type": "string",
+      "enum": [
+       "dry",
+       "wet",
+       "treat"
+      ],
+      "title": "Food",
+      "default": "dry"
+     },
+     "grams": {
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 500.0,
+        "exclusiveMinimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Grams",
+      "description": "不填就用預設份量"
+     }
+    },
+    "type": "object",
+    "title": "FeedRequest"
+   },
+   "FoodInfo": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "kcal_per_kg": {
+      "type": "number",
+      "title": "Kcal Per Kg"
+     },
+     "default_g": {
+      "type": "number",
+      "title": "Default G"
+     }
+    },
+    "type": "object",
+    "required": [
+     "key",
+     "label",
+     "kcal_per_kg",
+     "default_g"
+    ],
+    "title": "FoodInfo"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "type": "array",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+   },
+   "LogEntry": {
+    "properties": {
+     "time": {
+      "type": "string",
+      "title": "Time"
+     },
+     "message": {
+      "type": "string",
+      "title": "Message"
+     }
+    },
+    "type": "object",
+    "required": [
+     "time",
+     "message"
+    ],
+    "title": "LogEntry"
+   },
+   "Nutrition": {
+    "properties": {
+     "weight_kg": {
+      "type": "number",
+      "title": "Weight Kg"
+     },
+     "need_kcal": {
+      "type": "number",
+      "title": "Need Kcal"
+     },
+     "bcs": {
+      "type": "integer",
+      "title": "Bcs"
+     },
+     "dry_g": {
+      "type": "number",
+      "title": "Dry G",
+      "description": "只吃乾糧的話一天幾克"
+     },
+     "wet_g": {
+      "type": "number",
+      "title": "Wet G",
+      "description": "只吃濕食的話一天幾克"
+     }
+    },
+    "type": "object",
+    "required": [
+     "weight_kg",
+     "need_kcal",
+     "bcs",
+     "dry_g",
+     "wet_g"
+    ],
+    "title": "Nutrition"
+   },
+   "RenameRequest": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 12,
+      "minLength": 1,
+      "title": "Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "RenameRequest"
+   },
+   "SimPoint": {
+    "properties": {
+     "day": {
+      "type": "integer",
+      "title": "Day"
+     },
+     "w": {
+      "type": "number",
+      "title": "W"
+     },
+     "bcs": {
+      "type": "integer",
+      "title": "Bcs"
+     },
+     "need": {
+      "type": "number",
+      "title": "Need"
+     },
+     "dead": {
+      "type": "boolean",
+      "title": "Dead"
+     }
+    },
+    "type": "object",
+    "required": [
+     "day",
+     "w",
+     "bcs",
+     "need",
+     "dead"
+    ],
+    "title": "SimPoint"
+   },
+   "SimRequest": {
+    "properties": {
+     "start_weight": {
+      "type": "number",
+      "maximum": 15.0,
+      "exclusiveMinimum": 0.5,
+      "title": "Start Weight",
+      "default": 4.0
+     },
+     "daily_kcal": {
+      "type": "number",
+      "maximum": 2000.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Daily Kcal",
+      "description": "每天餵多少 kcal"
+     },
+     "days": {
+      "type": "integer",
+      "maximum": 3650.0,
+      "minimum": 1.0,
+      "title": "Days",
+      "default": 90
+     },
+     "meals_per_day": {
+      "type": "integer",
+      "maximum": 24.0,
+      "minimum": 1.0,
+      "title": "Meals Per Day",
+      "default": 3
+     },
+     "jitter": {
+      "type": "number",
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Jitter",
+      "description": "每餐份量隨機浮動比例",
+      "default": 0.0
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seed"
+     }
+    },
+    "type": "object",
+    "required": [
+     "daily_kcal"
+    ],
+    "title": "SimRequest"
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Location"
+     },
+     "msg": {
+      "type": "string",
+      "title": "Message"
+     },
+     "type": {
+      "type": "string",
+      "title": "Error Type"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "ctx": {
+      "type": "object",
+      "title": "Context"
+     }
+    },
+    "type": "object",
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError"
+   }
+  }
+ }
+}
