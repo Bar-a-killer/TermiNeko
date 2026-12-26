@@ -2,6 +2,8 @@
 
 pub mod broker;
 pub mod cat_image;
+#[cfg(feature = "visit-client")]
+pub mod client;
 pub mod crypto;
 #[cfg(feature = "server")]
 pub mod handoff;
