@@ -53,7 +53,9 @@ pub fn monotonic() -> impl Fn() -> f64 + Send + Sync + 'static {
 }
 
 async fn upgrade(State(shared): State<Arc<Shared>>, ws: WebSocketUpgrade) -> impl IntoResponse {
-    ws.max_message_size(MAX_MESSAGE_BYTES).max_frame_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| visit(shared, socket))
+    ws.max_message_size(MAX_MESSAGE_BYTES)
+        .max_frame_size(MAX_MESSAGE_BYTES)
+        .on_upgrade(move |socket| visit(shared, socket))
 }
 
 async fn visit(shared: Arc<Shared>, mut socket: WebSocket) {
@@ -115,7 +117,9 @@ pub fn parse_args(args: &[String], port_env: Option<String>, stun_env: Option<St
         if matches!(flag, "-h" | "--help") {
             return Err((
                 0,
-                format!("{USAGE}\n\nTemiNeko 遠端拜訪連線服務\n\noptions:\n  -h, --help   show this help message and exit\n  --host HOST\n  --port PORT\n  --stun STUN"),
+                format!(
+                    "{USAGE}\n\nTemiNeko 遠端拜訪連線服務\n\noptions:\n  -h, --help   show this help message and exit\n  --host HOST\n  --port PORT\n  --stun STUN"
+                ),
             ));
         }
         if !matches!(flag, "--host" | "--port" | "--stun") {
@@ -184,9 +188,23 @@ mod tests {
     #[test]
     fn service_uses_railway_port() {
         let o = parse_args(&[], Some("4321".into()), None).unwrap();
-        assert_eq!(o, Options { host: "0.0.0.0".into(), port: 4321, stun: None });
+        assert_eq!(
+            o,
+            Options {
+                host: "0.0.0.0".into(),
+                port: 4321,
+                stun: None
+            }
+        );
         let o = parse_args(&["--port".into(), "9000".into(), "--stun=stun:x:3478".into()], None, None).unwrap();
-        assert_eq!(o, Options { host: "127.0.0.1".into(), port: 9000, stun: Some("stun:x:3478".into()) });
+        assert_eq!(
+            o,
+            Options {
+                host: "127.0.0.1".into(),
+                port: 9000,
+                stun: Some("stun:x:3478".into())
+            }
+        );
         assert_eq!(parse_args(&["--bogus".into()], None, None).unwrap_err().0, 2);
     }
 
@@ -209,18 +227,21 @@ mod tests {
             }
         }
         let room = "0123456789abcdef0123456789abcdef";
-        owner.send(M::Text(json!({"type": "create", "room": room}).to_string().into())).await.unwrap();
+        owner.send(M::Text(json!({"type": "create", "room": room}).to_string())).await.unwrap();
         assert_eq!(next(&mut owner).await["type"], "created");
-        host.send(M::Text(json!({"type": "join", "room": room}).to_string().into())).await.unwrap();
+        host.send(M::Text(json!({"type": "join", "room": room}).to_string())).await.unwrap();
         assert_eq!(next(&mut owner).await["type"], "join_request");
         assert_eq!(next(&mut host).await["type"], "pending");
         for ws in [&mut owner, &mut host] {
-            ws.send(M::Text(json!({"type": "confirm"}).to_string().into())).await.unwrap();
+            ws.send(M::Text(json!({"type": "confirm"}).to_string())).await.unwrap();
         }
         assert_eq!(next(&mut owner).await["type"], "waiting");
         assert_eq!(next(&mut owner).await["type"], "active");
         assert_eq!(next(&mut host).await["type"], "active");
-        owner.send(M::Text(json!({"type": "packet", "data": "opaque-ciphertext"}).to_string().into())).await.unwrap();
+        owner
+            .send(M::Text(json!({"type": "packet", "data": "opaque-ciphertext"}).to_string()))
+            .await
+            .unwrap();
         assert_eq!(next(&mut host).await, json!({"type": "packet", "data": "opaque-ciphertext"}));
         host.close(None).await.unwrap();
         assert_eq!(next(&mut owner).await["type"], "ended");

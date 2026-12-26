@@ -5,8 +5,8 @@
 
 use serde_json::{Map, Value, json};
 
-use super::model::{CatError, FACTOR, FOODS, Food, IDEAL, Mood, food, need, unix_now};
 use super::model::Cat;
+use super::model::{CatError, FACTOR, FOODS, Food, IDEAL, Mood, food, need, unix_now};
 use super::store::Store;
 use crate::fmt::{self, round_to};
 
@@ -60,7 +60,11 @@ pub fn line(c: &Cat) -> String {
         return format!("{DEAD_LINE_PREFIX}{} 肚子{pct}%，等待重生", c.name);
     }
     let m = c.mood();
-    let face = if m == Mood::Starving { "(>.<)!".to_string() } else { format!("({})", c.face()) };
+    let face = if m == Mood::Starving {
+        "(>.<)!".to_string()
+    } else {
+        format!("({})", c.face())
+    };
     format!("{face} {} {:.2}kg 肚子{}%", c.name, c.w, pct.min(149))
 }
 
@@ -99,7 +103,9 @@ pub fn py_str(x: &Value) -> String {
 
 fn num(req: &Map<String, Value>, key: &str, default: Option<f64>, lo: f64, hi: f64) -> Result<f64, CatError> {
     let v = match req.get(key) {
-        None | Some(Value::Null) if default.is_none() => return Err(op_error(format!("缺少 {key}"))),
+        None | Some(Value::Null) if default.is_none() => {
+            return Err(op_error(format!("缺少 {key}")));
+        }
         None => default.unwrap(),
         Some(Value::Null) => return Err(op_error(format!("缺少 {key}"))),
         Some(x) => py_float(x).ok_or_else(|| op_error(format!("{key} 要是數字")))?,
@@ -379,7 +385,18 @@ mod tests {
         let r = run(&json!({"op": "status"}), &store, Some(NOW));
         assert!(r["ok"].as_bool().unwrap());
         let cat = &r["cat"];
-        for k in ["name", "mood", "face", "bcs", "body", "belly_hours", "need_dry_g", "need_formula", "last_log", "bowl_g"] {
+        for k in [
+            "name",
+            "mood",
+            "face",
+            "bcs",
+            "body",
+            "belly_hours",
+            "need_dry_g",
+            "need_formula",
+            "last_log",
+            "bowl_g",
+        ] {
             assert!(cat.get(k).is_some(), "{k}");
         }
         assert_eq!(cat["body"], "理想");
@@ -388,9 +405,7 @@ mod tests {
 
     #[test]
     fn rebirth_traits_control_burn_and_feeding() {
-        for (rate, multiplier, appetite, meal_gain) in
-            [(0, 0.5, 100, 20.0), (50, 1.0, 1, 59.6), (73, 1.23, 50, 40.0), (100, 1.5, 73, 30.8)]
-        {
+        for (rate, multiplier, appetite, meal_gain) in [(0, 0.5, 100, 20.0), (50, 1.0, 1, 59.6), (73, 1.23, 50, 40.0), (100, 1.5, 73, 30.8)] {
             let (_d, store) = store();
             run(&json!({"op": "adopt"}), &store, Some(NOW));
             store
@@ -486,7 +501,12 @@ mod tests {
     fn errors() {
         let (_d, store) = store();
         assert_eq!(run(&json!({"op": "nope"}), &store, None)["error"], "不認得的操作：nope");
-        assert!(run(&json!({"op": "feed", "food": "pizza"}), &store, None)["error"].as_str().unwrap().contains("沒有這種食物"));
+        assert!(
+            run(&json!({"op": "feed", "food": "pizza"}), &store, None)["error"]
+                .as_str()
+                .unwrap()
+                .contains("沒有這種食物")
+        );
         assert!(!run(&json!({"op": "feed", "grams": -3}), &store, None)["ok"].as_bool().unwrap());
         assert!(!run(&json!({"op": "rename", "name": "  "}), &store, None)["ok"].as_bool().unwrap());
     }

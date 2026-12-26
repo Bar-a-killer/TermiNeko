@@ -100,7 +100,11 @@ impl VisitPreview {
         if width == 0 || height == 0 {
             return Err("小視窗尺寸必須大於零".into());
         }
-        Ok(VisitPreview { width, height, applications_shared: false })
+        Ok(VisitPreview {
+            width,
+            height,
+            applications_shared: false,
+        })
     }
 
     pub fn share_applications(&mut self) {
@@ -200,7 +204,12 @@ mod tests {
         let preview = VisitPreview::new(100, 80).unwrap();
         let frame = |p: &CatPositions| {
             preview
-                .frame(&wallpaper, (p.visitor_screen_x(1000), 40), &[(&host_cat, p.local_screen_x(1000) - 5, 30)], |_| Err("x".into()))
+                .frame(
+                    &wallpaper,
+                    (p.visitor_screen_x(1000), 40),
+                    &[(&host_cat, p.local_screen_x(1000) - 5, 30)],
+                    |_| Err("x".into()),
+                )
                 .unwrap()
         };
         assert_eq!(frame(&positions).get_pixel(65, 35).0, [0, 0, 255]);
@@ -213,7 +222,9 @@ mod tests {
         let wallpaper = fill(100, 80, BLUE);
         let cat = fill(20, 20, ORANGE);
         let preview = VisitPreview::new(40, 30).unwrap();
-        let frame = preview.frame(&wallpaper, (0, 79), &[(&cat, -10, 60)], |_| panic!("預設模式不得擷取應用程式")).unwrap();
+        let frame = preview
+            .frame(&wallpaper, (0, 79), &[(&cat, -10, 60)], |_| panic!("預設模式不得擷取應用程式"))
+            .unwrap();
         assert_eq!(frame.get_pixel(0, 10).0, [255, 165, 0]);
     }
 

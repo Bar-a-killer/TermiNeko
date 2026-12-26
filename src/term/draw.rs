@@ -49,8 +49,7 @@ fn cone(q: &Primitive, x: f64, y: f64, z: f64) -> f64 {
     let a2 = length2 - dr * dr;
     let along = px * dx + py * dy + pz * dz;
     let end = along - length2;
-    let cross2 =
-        (px * length2 - dx * along).powi(2) + (py * length2 - dy * along).powi(2) + (pz * length2 - dz * along).powi(2);
+    let cross2 = (px * length2 - dx * along).powi(2) + (py * length2 - dy * along).powi(2) + (pz * length2 - dz * along).powi(2);
     let (y2, z2) = (along * along * length2, end * end * length2);
     let limit = (dr * dr).copysign(dr) * cross2;
     if 1f64.copysign(end) * a2 * z2 > limit {
@@ -74,7 +73,11 @@ fn sdf(parts: &[Primitive], x: f64, y: f64, z: f64) -> (f64, usize) {
             nearest = d;
             index = i;
         }
-        let h = if q.blend != 0.0 { (q.blend - (distance - d).abs()).max(0.0) / q.blend } else { 0.0 };
+        let h = if q.blend != 0.0 {
+            (q.blend - (distance - d).abs()).max(0.0) / q.blend
+        } else {
+            0.0
+        };
         let adjustment = h * h * q.blend * 0.25;
         distance = distance.min(d) - adjustment;
     }
@@ -145,9 +148,7 @@ fn face_material(x: f64, y: f64, z: f64, part: u8, eye: f64, mouth: f64, k: f64,
             }
         } else if x > 2.8 {
             let lw = 0.12 + 0.3 / k;
-            if (z.abs() < lw * 0.8 && -1.15 < y && y < -0.6)
-                || (0.05 < z.abs() && z.abs() < 0.9 && (y - (-1.3 + 1.4 * (z.abs() - 0.45).powi(2))).abs() < lw)
-            {
+            if (z.abs() < lw * 0.8 && -1.15 < y && y < -0.6) || (0.05 < z.abs() && z.abs() < 0.9 && (y - (-1.3 + 1.4 * (z.abs() - 0.45).powi(2))).abs() < lw) {
                 return b'm';
             }
         }
@@ -222,7 +223,11 @@ fn material(p: &[f64; 26], q: &Primitive, x: f64, y: f64, z: f64, k: f64, markin
             if height > 0.0 && distance < (0.7 + 4.5 * height).powi(2) {
                 return b'w';
             }
-            return if m[0] as i64 == Pattern::Points as i64 && distance < 7.0 { b'd' } else { b'o' };
+            return if m[0] as i64 == Pattern::Points as i64 && distance < 7.0 {
+                b'd'
+            } else {
+                b'o'
+            };
         }
         if (x - q.paw_x).powi(2) + (y - q.paw_y).powi(2) < 1.4f64.powi(2) {
             return b'w';
@@ -251,14 +256,9 @@ fn material(p: &[f64; 26], q: &Primitive, x: f64, y: f64, z: f64, k: f64, markin
             return face_material(xx, yy, zz, q.part, p[24], p[25], k, custom, pattern);
         }
         let (ex, ey, ez) = (xx - 0.75, yy - 2.4, zz - q.side * 1.55);
-        let u = ((ex * 0.25 + ey * 2.9 + ez * q.side * 0.45) / (0.25f64.powi(2) + 2.9f64.powi(2) + 0.45f64.powi(2)))
-            .clamp(0.0, 1.0);
+        let u = ((ex * 0.25 + ey * 2.9 + ez * q.side * 0.45) / (0.25f64.powi(2) + 2.9f64.powi(2) + 0.45f64.powi(2))).clamp(0.0, 1.0);
         let radius = 1.15 + (0.18 - 1.15) * u;
-        if ex - 0.25 * u > 0.1
-            && 0.1 < u
-            && u < 0.85
-            && (ey - 2.9 * u).powi(2) + (ez - q.side * 0.45 * u).powi(2) < (radius * 0.6).powi(2)
-        {
+        if ex - 0.25 * u > 0.1 && 0.1 < u && u < 0.85 && (ey - 2.9 * u).powi(2) + (ez - q.side * 0.45 * u).powi(2) < (radius * 0.6).powi(2) {
             return b'p';
         }
         if custom && m[0] as i64 == Pattern::Points as i64 {
@@ -325,9 +325,9 @@ fn to_model(x: f64, z: f64, v: &View) -> (f64, f64) {
 
 fn shade(base: u8, tone: usize) -> u8 {
     match base {
-        b'o' => [b'l', b'o', b's', b't'][tone],
-        b'd' => [b'g', b'd', b'D', b'D'][tone],
-        b'w' => [b'w', b'w', b'W', b'V'][tone],
+        b'o' => b"lost"[tone],
+        b'd' => b"gdDD"[tone],
+        b'w' => b"wwWV"[tone],
         b'p' if tone >= 2 => b'P',
         _ => base,
     }
@@ -371,23 +371,20 @@ fn ray(parts: &[Primitive], p: &[f64; 26], k: f64, x: f64, y: f64, z0: f64, z1: 
 
 /// Draw the cat; returns the layer and the head's screen position.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(
-    parts: &[Primitive],
-    p: &[f64; 26],
-    w: usize,
-    h: usize,
-    k: f64,
-    cx: f64,
-    f: f64,
-    lift: f64,
-    twist: f64,
-    markings: &Markings,
-) -> (Layer, f64, f64) {
+pub fn draw(parts: &[Primitive], p: &[f64; 26], w: usize, h: usize, k: f64, cx: f64, f: f64, lift: f64, twist: f64, markings: &Markings) -> (Layer, f64, f64) {
     let th = (1.0 - f.clamp(-1.0, 1.0)) * PI / 2.0;
     let (lo, hi) = (p[0].min(p[6]), p[0].max(p[6]));
     let span = 2f64.max(hi - lo);
     let (ox, oz) = spine_integral(0.0, th, twist, lo, hi, span);
-    let v = View { th, twist, lo, hi, span, ox, oz };
+    let v = View {
+        th,
+        twist,
+        lo,
+        hi,
+        span,
+        ox,
+        oz,
+    };
     let (px, ground, s) = (cx * k, h as f64 - 1.0 - lift * k, 0.9 * k);
     let (mut x0, mut z0, mut x1, mut z1, mut top) = (1e9f64, 1e9f64, -1e9f64, -1e9f64, -1e9f64);
     for q in parts {
@@ -467,7 +464,10 @@ pub fn draw(
     }
     let hk = p[8] / 3.2;
     if k < 1.9 {
-        for (index, (x, y, z)) in [(3.75, -0.3, 0.0), (3.4, -1.3, 0.0), (1.7, 0.6, 1.55), (1.7, 0.6, -1.55)].into_iter().enumerate() {
+        for (index, (x, y, z)) in [(3.75, -0.3, 0.0), (3.4, -1.3, 0.0), (1.7, 0.6, 1.55), (1.7, 0.6, -1.55)]
+            .into_iter()
+            .enumerate()
+        {
             let mx = p[6] + hk * (x * p[9].cos() - y * p[9].sin());
             let my = p[7] + hk * (x * p[9].sin() + y * p[9].cos());
             let (vx, vz) = view(mx, z * hk, &v);

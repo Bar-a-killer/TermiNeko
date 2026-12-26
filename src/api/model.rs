@@ -59,9 +59,27 @@ pub struct Food {
 }
 
 pub const FOODS: [Food; 3] = [
-    Food { key: "dry", label: "乾糧", kcal_per_kg: 3800.0, default_g: 10.0, joy: 0.0 },
-    Food { key: "wet", label: "濕食", kcal_per_kg: 1000.0, default_g: 40.0, joy: 0.0 },
-    Food { key: "treat", label: "零食", kcal_per_kg: 3750.0, default_g: 4.0, joy: 10.0 },
+    Food {
+        key: "dry",
+        label: "乾糧",
+        kcal_per_kg: 3800.0,
+        default_g: 10.0,
+        joy: 0.0,
+    },
+    Food {
+        key: "wet",
+        label: "濕食",
+        kcal_per_kg: 1000.0,
+        default_g: 40.0,
+        joy: 0.0,
+    },
+    Food {
+        key: "treat",
+        label: "零食",
+        kcal_per_kg: 3750.0,
+        default_g: 4.0,
+        joy: 10.0,
+    },
 ];
 
 pub fn food(key: &str) -> Option<&'static Food> {
@@ -140,8 +158,8 @@ pub struct Cat {
     pub meal_g: f64,
     pub meal_kcal: f64,
     pub dead: bool,
-    pub hunger_rate: i64, // 0–100，每次重生重新抽取，50 為原本的消耗速度
-    pub appetite: i64,    // 1–100，50 點時每口食物增加原本的飽食度
+    pub hunger_rate: i64,   // 0–100，每次重生重新抽取，50 為原本的消耗速度
+    pub appetite: i64,      // 1–100，50 點時每口食物增加原本的飽食度
     pub empty_seconds: f64, // 飽食度連續為零的秒數
 }
 
@@ -187,7 +205,9 @@ impl Cat {
 
     /// 讀 state.json 的內容；格式壞掉或沒有體重就重新領養。
     pub fn from_value(d: &Value, now: f64) -> Cat {
-        let Some(obj) = d.as_object() else { return Cat::new(None, now) };
+        let Some(obj) = d.as_object() else {
+            return Cat::new(None, now);
+        };
         match number(obj.get("w")) {
             Some(w) if w > 0.0 => {}
             _ => return Cat::new(None, now),
@@ -399,7 +419,11 @@ impl Cat {
             return None;
         }
         let mut g = grams.max(0.0).min(self.bowl_g);
-        let mut k = if self.bowl_g > 0.0 { self.bowl_kcal * g / self.bowl_g } else { self.bowl_kcal };
+        let mut k = if self.bowl_g > 0.0 {
+            self.bowl_kcal * g / self.bowl_g
+        } else {
+            self.bowl_kcal
+        };
         self.bowl_g -= g;
         self.bowl_kcal -= k;
         if self.bowl_g < 0.05 {
@@ -484,10 +508,7 @@ impl Cat {
         new.hunger_rate = rng.gen_range(0..=100);
         new.appetite = rng.gen_range(1..=100);
         new.log = std::mem::take(&mut self.log);
-        let msg = format!(
-            "{} 重生了！飢餓消耗度為 {} / 100，食慾為 {} / 100。",
-            self.name, new.hunger_rate, new.appetite
-        );
+        let msg = format!("{} 重生了！飢餓消耗度為 {} / 100，食慾為 {} / 100。", self.name, new.hunger_rate, new.appetite);
         new.note(&msg, now);
         *self = new;
         msg
@@ -544,14 +565,7 @@ pub struct SimPoint {
 /// 用同一套規則跑 days 天，回傳每天結束時的體重。
 ///
 /// jitter：每餐份量隨機上下浮動的比例（0.1 = ±10%），模擬挑食或偷吃。
-pub fn simulate(
-    start_w: f64,
-    daily_kcal: f64,
-    days: i64,
-    meals_per_day: i64,
-    jitter: f64,
-    seed: Option<u64>,
-) -> Vec<SimPoint> {
+pub fn simulate(start_w: f64, daily_kcal: f64, days: i64, meals_per_day: i64, jitter: f64, seed: Option<u64>) -> Vec<SimPoint> {
     let mut rng = match seed {
         Some(s) => rand::rngs::StdRng::seed_from_u64(s),
         None => rand::rngs::StdRng::from_entropy(),

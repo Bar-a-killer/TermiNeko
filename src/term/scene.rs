@@ -69,8 +69,11 @@ pub fn coat_colors(coat: Option<&Coat>, main: Option<u32>) -> Palette {
         Some(c) => (c.stripe, &[1.17, 1.0, 0.74]),
         None => (main, &[0.93, 0.76, 0.68]),
     };
-    let groups: [(&[u8], u32, &[f64]); 3] =
-        [(b"lost", main, &[1.17, 1.0, 0.82, 0.64]), (b"gdD", stripe.0, stripe.1), (b"kK", main, &[0.24, 0.46])];
+    let groups: [(&[u8], u32, &[f64]); 3] = [
+        (b"lost", main, &[1.17, 1.0, 0.82, 0.64]),
+        (b"gdD", stripe.0, stripe.1),
+        (b"kK", main, &[0.24, 0.46]),
+    ];
     for (chars, base, factors) in groups {
         for (&ch, &factor) in chars.iter().zip(factors) {
             let channel = |shift: u32| {
@@ -248,7 +251,11 @@ pub fn scene(frame: &Frame, w: usize, h: usize, k: f64, t: f64) -> Cells {
         draw_ball(&mut layer, k, x, height);
     }
     let rows = h / 2;
-    let mut cells = Cells { w, h: rows, data: Vec::with_capacity(rows * w) };
+    let mut cells = Cells {
+        w,
+        h: rows,
+        data: Vec::with_capacity(rows * w),
+    };
     for r in 0..rows {
         for c in 0..w {
             let top = palette[layer.get(2 * r, c) as usize];
@@ -287,7 +294,12 @@ pub fn scene(frame: &Frame, w: usize, h: usize, k: f64, t: f64) -> Cells {
     if frame.anim == Anim::Happy {
         for n in 0..3 {
             let phase = (t * 1.6 + n as f64 * 0.9).rem_euclid(3.0).trunc() as i64;
-            label(hc + direction * ki(4.0 + n as f64 * 3.0) + phase % 2, 0.max(hr - phase * ki(1.0)), "♥", 0xF4728B);
+            label(
+                hc + direction * ki(4.0 + n as f64 * 3.0) + phase % 2,
+                0.max(hr - phase * ki(1.0)),
+                "♥",
+                0xF4728B,
+            );
         }
     }
     if frame.anim == Anim::Meow && ((t * 3.0).trunc() as i64).rem_euclid(3) != 2 {

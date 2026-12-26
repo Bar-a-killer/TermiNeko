@@ -51,7 +51,15 @@ pub struct Coat {
 
 impl Default for Coat {
     fn default() -> Self {
-        Coat { main: 0xF2A250, stripe: 0xCC7A2C, pattern: Pattern::Tabby, chest: 50, front: 35, rear: 0, tip: 0 }
+        Coat {
+            main: 0xF2A250,
+            stripe: 0xCC7A2C,
+            pattern: Pattern::Tabby,
+            chest: 50,
+            front: 35,
+            rear: 0,
+            tip: 0,
+        }
     }
 }
 
@@ -78,7 +86,9 @@ impl Coat {
         let invalid = || "無效的外觀設定".to_string();
         let mut data: Map<String, Value> = data.as_object().ok_or_else(invalid)?.clone();
         if let Some(stripes) = data.remove("stripes") {
-            let Value::Bool(stripes) = stripes else { return Err("無效的斑紋設定".into()) };
+            let Value::Bool(stripes) = stripes else {
+                return Err("無效的斑紋設定".into());
+            };
             data.entry("pattern").or_insert(json!(stripes as i64));
         }
         let mut coat = Coat::default();
@@ -120,10 +130,50 @@ pub fn presets() -> [(&'static str, Coat); 5] {
     let d = Coat::default();
     [
         ("橘虎斑", d),
-        ("黑貓白襪", Coat { main: 0x383940, pattern: Pattern::Solid, chest: 70, front: 48, rear: 18, ..d }),
-        ("銀灰斑點", Coat { main: 0xB4B1AC, stripe: 0x4A484E, pattern: Pattern::Spots, chest: 12, front: 0, ..d }),
-        ("黑白乳牛", Coat { main: 0xEDE6DC, stripe: 0x322F32, pattern: Pattern::Patches, chest: 25, front: 0, ..d }),
-        ("暹羅重點色", Coat { main: 0xDECAAE, stripe: 0x59463E, pattern: Pattern::Points, chest: 0, front: 0, ..d }),
+        (
+            "黑貓白襪",
+            Coat {
+                main: 0x383940,
+                pattern: Pattern::Solid,
+                chest: 70,
+                front: 48,
+                rear: 18,
+                ..d
+            },
+        ),
+        (
+            "銀灰斑點",
+            Coat {
+                main: 0xB4B1AC,
+                stripe: 0x4A484E,
+                pattern: Pattern::Spots,
+                chest: 12,
+                front: 0,
+                ..d
+            },
+        ),
+        (
+            "黑白乳牛",
+            Coat {
+                main: 0xEDE6DC,
+                stripe: 0x322F32,
+                pattern: Pattern::Patches,
+                chest: 25,
+                front: 0,
+                ..d
+            },
+        ),
+        (
+            "暹羅重點色",
+            Coat {
+                main: 0xDECAAE,
+                stripe: 0x59463E,
+                pattern: Pattern::Points,
+                chest: 0,
+                front: 0,
+                ..d
+            },
+        ),
     ]
 }
 
@@ -169,5 +219,35 @@ mod tests {
         assert!(Coat::from_value(&json!({"shiny": 1})).is_err());
         let preset = presets()[1].1;
         assert_eq!(Coat::from_value(&preset.to_value()).unwrap(), preset);
+    }
+
+    // NEKO_STATE is process-wide, so the save-file tests run in one test.
+    #[test]
+    fn coat_is_local_to_cat_save_and_legacy_files_keep_their_pattern() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("NEKO_STATE", dir.path().join("cat.json")) };
+        assert_eq!(load_coat(), None);
+        let coat = Coat {
+            main: 0x171717,
+            pattern: Pattern::Solid,
+            front: 50,
+            ..Coat::default()
+        };
+        save_coat(&coat).unwrap();
+        assert_eq!(load_coat(), Some(coat));
+        std::fs::write(coat_path(), r#"{"front":101}"#).unwrap();
+        assert_eq!(load_coat(), None);
+        for (flag, pattern) in [("false", Pattern::Solid), ("true", Pattern::Tabby)] {
+            std::fs::write(coat_path(), format!(r#"{{"main":123,"stripes":{flag}}}"#)).unwrap();
+            assert_eq!(
+                load_coat(),
+                Some(Coat {
+                    main: 123,
+                    pattern,
+                    ..Coat::default()
+                })
+            );
+        }
     }
 }

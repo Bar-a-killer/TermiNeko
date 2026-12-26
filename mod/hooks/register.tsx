@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
-// neko 執行檔：有設 NEKO_BIN 就用它，不然用這個 repo 的 Python 環境
+// neko 執行檔：有設 NEKO_BIN 就用它，不然用這個 repo 編譯出的 Rust 執行檔
 let bin: string | undefined
 async function nekoBin($: Engine): Promise<string> {
   if (bin) {
@@ -13,7 +13,7 @@ async function nekoBin($: Engine): Promise<string> {
   }
   const { CLAUDE_PLUGIN_ROOT: root = '' } = await $.process.hookEnv()
   const repo = root.replace(/\/+$/, '').replace(/\/[^/]+$/, '')
-  return (bin = `${repo}/.venv/bin/neko`)
+  return (bin = `${repo}/target/release/neko`)
 }
 const ACTS = ['eat', 'pet', 'play', 'call', 'jump', 'nap']
 // 中文也能用：/neko 摸摸

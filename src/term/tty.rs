@@ -46,14 +46,26 @@ pub fn size(fd: i32) -> std::io::Result<(usize, usize)> {
 
 pub fn set_size(fd: i32, cols: usize, lines: usize) {
     unsafe {
-        let ws = libc::winsize { ws_row: lines.max(1) as u16, ws_col: cols.max(1) as u16, ws_xpixel: 0, ws_ypixel: 0 };
+        let ws = libc::winsize {
+            ws_row: lines.max(1) as u16,
+            ws_col: cols.max(1) as u16,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
         libc::ioctl(fd, libc::TIOCSWINSZ, &ws);
     }
 }
 
 /// Wait until any of `fds` is readable; returns the readable ones.
 pub fn select(fds: &[i32], timeout: f64) -> Vec<i32> {
-    let mut polls: Vec<libc::pollfd> = fds.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+    let mut polls: Vec<libc::pollfd> = fds
+        .iter()
+        .map(|&fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
     let ms = (timeout * 1000.0).max(0.0) as i32;
     let n = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, ms) };
     if n <= 0 {

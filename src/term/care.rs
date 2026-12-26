@@ -92,14 +92,21 @@ pub fn request(op: &str, args: &[&str]) -> Result<Value, String> {
     let data = match std::env::var("NEKO_CORE").ok().filter(|s| !s.is_empty()) {
         Some(core) => {
             let command = if Path::new(&core).is_file() { vec![core] } else { split_command(&core) };
-            let Some((program, rest)) = command.split_first() else { return Err("neko-core 回傳無效的資料".into()) };
+            let Some((program, rest)) = command.split_first() else {
+                return Err("neko-core 回傳無效的資料".into());
+            };
             let mut cmd = Command::new(program);
             cmd.args(rest).arg(op).args(args);
             let timeout = matches!(op, "feed" | "line" | "status").then(|| Duration::from_secs(5));
             let (code, stdout, stderr) = match run_with_timeout(cmd, timeout) {
                 Ok(r) => r,
                 Err(e) if e == "timeout" => {
-                    return Err(if op == "feed" { "餵食逾時，請查看目前狀態" } else { "讀取狀態逾時" }.into());
+                    return Err(if op == "feed" {
+                        "餵食逾時，請查看目前狀態"
+                    } else {
+                        "讀取狀態逾時"
+                    }
+                    .into());
                 }
                 Err(e) => return Err(e),
             };
@@ -108,10 +115,18 @@ pub fn request(op: &str, args: &[&str]) -> Result<Value, String> {
             }
             let data: Value = serde_json::from_str(&stdout).map_err(|_| {
                 let e = stderr.trim();
-                if e.is_empty() { "neko-core 回傳無效的資料".to_string() } else { e.to_string() }
+                if e.is_empty() {
+                    "neko-core 回傳無效的資料".to_string()
+                } else {
+                    e.to_string()
+                }
             })?;
             if code != 0 {
-                return Err(data.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| stdout.trim().into()));
+                return Err(data
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| stdout.trim().into()));
             }
             data
         }
@@ -169,7 +184,15 @@ impl Default for StatusLine {
 
 impl StatusLine {
     pub fn new() -> StatusLine {
-        StatusLine { text: String::new(), error: String::new(), cat: json!({}), op: None, dead: false, checked: None, saved: None }
+        StatusLine {
+            text: String::new(),
+            error: String::new(),
+            cat: json!({}),
+            op: None,
+            dead: false,
+            checked: None,
+            saved: None,
+        }
     }
 
     pub fn invalidate(&mut self) {

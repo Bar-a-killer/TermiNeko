@@ -1,6 +1,8 @@
 //! neko 的 HTTP API。
 //!
-//!     neko-api --port 8000
+//! ```sh
+//! neko-api --port 8000
+//! ```
 //!
 //! 文件：啟動後打開 http://127.0.0.1:8000/docs
 
@@ -138,7 +140,13 @@ impl Errors {
             Value::String(_) => match py_float(v) {
                 Some(x) => Some(x),
                 None => {
-                    self.push("float_parsing", loc, "Input should be a valid number, unable to parse string as a number", v, None);
+                    self.push(
+                        "float_parsing",
+                        loc,
+                        "Input should be a valid number, unable to parse string as a number",
+                        v,
+                        None,
+                    );
                     return None;
                 }
             },
@@ -178,7 +186,13 @@ impl Errors {
             Value::String(s) => match s.trim().parse::<i64>() {
                 Ok(i) => Some(i),
                 Err(_) => {
-                    self.push("int_parsing", loc, "Input should be a valid integer, unable to parse string as an integer", v, None);
+                    self.push(
+                        "int_parsing",
+                        loc,
+                        "Input should be a valid integer, unable to parse string as an integer",
+                        v,
+                        None,
+                    );
                     return None;
                 }
             },
@@ -199,12 +213,24 @@ impl Errors {
         let n = s.chars().count();
         if n < min {
             let unit = if min == 1 { "character" } else { "characters" };
-            self.push("string_too_short", loc, format!("String should have at least {min} {unit}"), v, Some(json!({"min_length": min})));
+            self.push(
+                "string_too_short",
+                loc,
+                format!("String should have at least {min} {unit}"),
+                v,
+                Some(json!({"min_length": min})),
+            );
             return None;
         }
         if n > max {
             let unit = if max == 1 { "character" } else { "characters" };
-            self.push("string_too_long", loc, format!("String should have at most {max} {unit}"), v, Some(json!({"max_length": max})));
+            self.push(
+                "string_too_long",
+                loc,
+                format!("String should have at most {max} {unit}"),
+                v,
+                Some(json!({"max_length": max})),
+            );
             return None;
         }
         Some(s.clone())
@@ -214,8 +240,8 @@ impl Errors {
         let b = match v {
             Value::Bool(b) => Some(*b),
             Value::Number(n) => match n.as_f64() {
-                Some(x) if x == 0.0 => Some(false),
-                Some(x) if x == 1.0 => Some(true),
+                Some(0.0) => Some(false),
+                Some(1.0) => Some(true),
                 _ => None,
             },
             Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
@@ -237,7 +263,11 @@ impl Errors {
     }
 
     fn finish(self) -> Result<(), ApiError> {
-        if self.0.is_empty() { Ok(()) } else { Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, json!({ "detail": self.0 }))) }
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, json!({ "detail": self.0 })))
+        }
     }
 }
 
@@ -510,8 +540,7 @@ async fn sim(headers: HeaderMap, body: Bytes) -> ApiResult {
         Some(v) => e.int(&body_loc("seed"), v, &[]).map(Some),
     };
     e.finish()?;
-    let (start, daily, days, meals, jitter, seed) =
-        (start.unwrap(), daily.unwrap(), days.unwrap(), meals.unwrap(), jitter.unwrap(), seed.unwrap());
+    let (start, daily, days, meals, jitter, seed) = (start.unwrap(), daily.unwrap(), days.unwrap(), meals.unwrap(), jitter.unwrap(), seed.unwrap());
     let points = blocking(move || simulate(start, daily, days, meals, jitter, seed.map(|s| s as u64))).await;
     Ok(axum::Json(Value::Array(
         points
@@ -681,7 +710,10 @@ mod tests {
     impl Client {
         fn new() -> Client {
             let dir = tempfile::tempdir().unwrap();
-            Client { app: create_app(Store::new(dir.path().join("state.json"))), dir }
+            Client {
+                app: create_app(Store::new(dir.path().join("state.json"))),
+                dir,
+            }
         }
 
         fn path(&self) -> PathBuf {

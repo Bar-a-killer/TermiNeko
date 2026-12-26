@@ -21,7 +21,9 @@ pub const HELP: &str = "neko-core：終端機版和 Claude Code 外掛用來問�
 ";
 
 pub fn parse(argv: &[String]) -> Value {
-    let Some((op, rest)) = argv.split_first() else { return json!({"op": "status"}) };
+    let Some((op, rest)) = argv.split_first() else {
+        return json!({"op": "status"});
+    };
     let mut req = Map::new();
     req.insert("op".into(), json!(op));
     match op.as_str() {

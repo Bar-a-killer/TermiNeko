@@ -180,8 +180,16 @@ mod tests {
 
     #[test]
     fn blue_desktop_bowl_empties_without_moving() {
-        let full = FoodBowl { x: 0.6, offset: 22.0, level: 1.0 };
-        let empty = FoodBowl { x: 0.6, offset: 22.0, level: 0.0 };
+        let full = FoodBowl {
+            x: 0.6,
+            offset: 22.0,
+            level: 1.0,
+        };
+        let empty = FoodBowl {
+            x: 0.6,
+            offset: 22.0,
+            level: 0.0,
+        };
         assert_eq!(full.left(1920.0, 0.0, 1.0), empty.left(1920.0, 0.0, 1.0));
         for bowl in [full, empty] {
             assert_eq!(bowl.image(1).get_pixel(8, 5).0, [91, 141, 217, 255]);
@@ -240,9 +248,23 @@ mod tests {
         for (origin, direction) in [(81.0, -1.0), (79.0, 1.0)] {
             let chase = action("play", Some((key(Node::Stand), Node::Stand, origin, direction)), 160.0).unwrap();
             let caught = chase.segments.iter().find(|s| s.caption == "抓到球了").unwrap().start;
-            let frame = state(Some(&Playback { start: 0.0, width: 160.0, script: chase }), caught, 160.0, 0, 1.0);
+            let frame = state(
+                Some(&Playback {
+                    start: 0.0,
+                    width: 160.0,
+                    script: chase,
+                }),
+                caught,
+                160.0,
+                0,
+                1.0,
+            );
             let (x, offset) = frame.ball_anchor.unwrap();
-            let prop = PlayBall { x: desktop_frame_x(x, 0, 160.0) / 160.0, lift: frame.ball.unwrap().1 * 2.0, offset: offset * 2.0 };
+            let prop = PlayBall {
+                x: desktop_frame_x(x, 0, 160.0) / 160.0,
+                lift: frame.ball.unwrap().1 * 2.0,
+                offset: offset * 2.0,
+            };
             for (width, scale) in [(800.0, 0.5), (1920.0, 1.0), (3840.0, 5.0)] {
                 let cat_center = desktop_frame_x(frame.x, 0, 160.0) / 160.0 * width;
                 let ball_center = prop.left(width, 0.0, scale) as f64 + 4.0 * scale;
@@ -250,5 +272,68 @@ mod tests {
                 assert!((12.0..=16.0).contains(&reach), "{reach}");
             }
         }
+    }
+
+    fn standing() -> Frame {
+        use crate::term::poses::{Anim, Node, STAND};
+        Frame::new(STAND, Node::Stand, 0.0, 1.0, Anim::Still)
+    }
+
+    #[test]
+    fn white_markings_follow_separate_body_parts_and_keep_silhouette() {
+        use crate::term::appearance::{Coat, Pattern};
+        let frame = standing();
+        let coat = Coat {
+            main: 0x101010,
+            stripe: 0xCA9245,
+            pattern: Pattern::Solid,
+            chest: 0,
+            front: 0,
+            ..Coat::default()
+        };
+        let plain = cat_sprite(&frame, 96, 64, 2.0, Some(&coat));
+        let mut masks: Vec<Vec<bool>> = Vec::new();
+        for field in 0..4 {
+            let mut marked = coat;
+            *[&mut marked.front, &mut marked.rear, &mut marked.chest, &mut marked.tip][field] = 60;
+            let marked = cat_sprite(&frame, 96, 64, 2.0, Some(&marked));
+            assert!(marked.pixels().zip(plain.pixels()).all(|(a, b)| a[3] == b[3]));
+            let changed: Vec<bool> = marked.pixels().zip(plain.pixels()).map(|(a, b)| a != b).collect();
+            assert!(changed.iter().any(|&c| c));
+            assert!(masks.iter().all(|m| !m.iter().zip(&changed).any(|(a, b)| *a && *b)));
+            masks.push(changed);
+        }
+        let striped = cat_sprite(
+            &frame,
+            96,
+            64,
+            2.0,
+            Some(&Coat {
+                pattern: Pattern::Tabby,
+                ..coat
+            }),
+        );
+        assert_ne!(striped, plain);
+    }
+
+    #[test]
+    fn patterns_change_markings_with_the_same_colors() {
+        use crate::term::appearance::{Coat, Pattern};
+        let frame = standing();
+        let shapes: std::collections::HashSet<Vec<u8>> = Pattern::ALL
+            .iter()
+            .map(|(pattern, _)| {
+                let coat = Coat {
+                    main: 0xEEEEEE,
+                    stripe: 0x141414,
+                    pattern: *pattern,
+                    chest: 0,
+                    front: 0,
+                    ..Coat::default()
+                };
+                cat_sprite(&frame, 96, 64, 2.0, Some(&coat)).into_raw()
+            })
+            .collect();
+        assert_eq!(shapes.len(), Pattern::ALL.len());
     }
 }

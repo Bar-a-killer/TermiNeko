@@ -55,7 +55,10 @@ impl Invitation {
         let mut secret = vec![0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut room);
         rand::rngs::OsRng.fill_bytes(&mut secret);
-        Invitation { room: hex::encode(room), secret }
+        Invitation {
+            room: hex::encode(room),
+            secret,
+        }
     }
 
     pub fn from_code(code: &str) -> Result<Invitation, String> {
@@ -66,7 +69,10 @@ impl Invitation {
         if raw.len() != 48 {
             return Err(invalid("邀請碼長度不正確"));
         }
-        Ok(Invitation { room: hex::encode(&raw[..16]), secret: raw[16..].to_vec() })
+        Ok(Invitation {
+            room: hex::encode(&raw[..16]),
+            secret: raw[16..].to_vec(),
+        })
     }
 
     pub fn code(&self) -> Result<String, String> {
@@ -109,10 +115,7 @@ pub fn urlsplit(url: &str) -> Split {
     let mut split = Split::default();
     if let Some(i) = rest.find(':') {
         let scheme = &rest[..i];
-        if !scheme.is_empty()
-            && scheme.as_bytes()[0].is_ascii_alphabetic()
-            && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
-        {
+        if !scheme.is_empty() && scheme.as_bytes()[0].is_ascii_alphabetic() && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b)) {
             split.scheme = scheme.to_ascii_lowercase();
             rest = &rest[i + 1..];
         }
@@ -159,7 +162,9 @@ impl Split {
     pub fn host_port(&self) -> Result<(Option<String>, Option<u16>), String> {
         let hostport = self.userinfo_and_host().1;
         let (host, port) = if let Some(inner) = hostport.strip_prefix('[') {
-            let Some(close) = inner.find(']') else { return Err("Invalid IPv6 URL".into()) };
+            let Some(close) = inner.find(']') else {
+                return Err("Invalid IPv6 URL".into());
+            };
             let after = &inner[close + 1..];
             (&inner[..close], after.strip_prefix(':'))
         } else {
@@ -268,7 +273,16 @@ impl SecureSession {
         };
         let private = StaticSecret::random_from_rng(rand::rngs::OsRng);
         let public = PublicKey::from(&private).to_bytes();
-        Ok(SecureSession { invitation, role, private, public, send: None, receive: None, sent: 0, received: 0 })
+        Ok(SecureSession {
+            invitation,
+            role,
+            private,
+            public,
+            send: None,
+            receive: None,
+            sent: 0,
+            received: 0,
+        })
     }
 
     pub fn ready(&self) -> bool {
@@ -298,7 +312,13 @@ impl SecureSession {
             return Err(invalid("拜訪角色不正確"));
         }
         let unproven = || invalid("對方無法證明持有邀請碼");
-        let field = |key: &str| hello.get(key).and_then(Value::as_str).ok_or_else(unproven).and_then(|v| decode(v).map_err(|_| unproven()));
+        let field = |key: &str| {
+            hello
+                .get(key)
+                .and_then(Value::as_str)
+                .ok_or_else(unproven)
+                .and_then(|v| decode(v).map_err(|_| unproven()))
+        };
         let public = field("public")?;
         let proof = field("proof")?;
         if public.len() != 32 || proof.len() != 32 {
@@ -326,7 +346,9 @@ impl SecureSession {
     }
 
     pub fn seal(&mut self, message: &Value) -> Result<String, SessionError> {
-        let Some(cipher) = &self.send else { return Err(SessionError::NotReady) };
+        let Some(cipher) = &self.send else {
+            return Err(SessionError::NotReady);
+        };
         let plaintext = serde_json::to_vec(message).expect("serializable");
         if plaintext.len() > MAX_PLAINTEXT {
             return Err(SessionError::Invalid("訊息過大".into()));
@@ -343,7 +365,9 @@ impl SecureSession {
     }
 
     pub fn open(&mut self, packet: &Value) -> Result<Map<String, Value>, SessionError> {
-        let Some(cipher) = &self.receive else { return Err(SessionError::NotReady) };
+        let Some(cipher) = &self.receive else {
+            return Err(SessionError::NotReady);
+        };
         let bad = || SessionError::Invalid("無法解讀加密訊息".into());
         let Some(packet) = packet.as_str().filter(|p| p.chars().count() <= (MAX_PLAINTEXT + 64) * 2) else {
             return Err(SessionError::Invalid("訊息格式不正確".into()));
@@ -360,9 +384,13 @@ impl SecureSession {
             return Err(bad());
         }
         let room = self.invitation.room_bytes();
-        let plaintext = cipher.decrypt(Nonce::from_slice(nonce), Payload { msg: encrypted, aad: &room }).map_err(|_| bad())?;
+        let plaintext = cipher
+            .decrypt(Nonce::from_slice(nonce), Payload { msg: encrypted, aad: &room })
+            .map_err(|_| bad())?;
         let text = std::str::from_utf8(&plaintext).map_err(|_| bad())?;
-        let Ok(Value::Object(message)) = serde_json::from_str::<Value>(text) else { return Err(bad()) };
+        let Ok(Value::Object(message)) = serde_json::from_str::<Value>(text) else {
+            return Err(bad());
+        };
         self.received = sequence;
         Ok(message)
     }

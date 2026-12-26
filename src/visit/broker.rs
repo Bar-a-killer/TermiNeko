@@ -56,9 +56,7 @@ pub fn py_repr_len(v: &Value) -> usize {
         },
         Value::String(t) => s(t),
         Value::Array(a) => 2 + a.iter().map(py_repr_len).sum::<usize>() + a.len().saturating_sub(1) * 2,
-        Value::Object(m) => {
-            2 + m.iter().map(|(k, v)| s(k) + 2 + py_repr_len(v)).sum::<usize>() + m.len().saturating_sub(1) * 2
-        }
+        Value::Object(m) => 2 + m.iter().map(|(k, v)| s(k) + 2 + py_repr_len(v)).sum::<usize>() + m.len().saturating_sub(1) * 2,
     }
 }
 
@@ -66,7 +64,12 @@ struct VisitError(&'static str);
 
 impl Broker {
     pub fn new(now: impl Fn() -> f64 + Send + Sync + 'static, stun_url: Option<String>) -> Broker {
-        Broker { now: Box::new(now), stun_url, rooms: HashMap::new(), participants: HashMap::new() }
+        Broker {
+            now: Box::new(now),
+            stun_url,
+            rooms: HashMap::new(),
+            participants: HashMap::new(),
+        }
     }
 
     fn end(&mut self, room_id: &str, reason: &str) -> Outgoing {
@@ -86,7 +89,9 @@ impl Broker {
     }
 
     fn handle_inner(&mut self, ws: Peer, message: &Value) -> Result<Outgoing, VisitError> {
-        let Value::Object(message) = message else { return Err(VisitError("訊息格式不正確")) };
+        let Value::Object(message) = message else {
+            return Err(VisitError("訊息格式不正確"));
+        };
         let kind = message.get("type").and_then(Value::as_str);
         let now = (self.now)();
         if matches!(kind, Some("create" | "join")) {
@@ -103,12 +108,24 @@ impl Broker {
                 }
                 self.rooms.insert(
                     room_id.clone(),
-                    Room { owner: ws, created: now, host: None, owner_confirmed: false, host_confirmed: false, active: false },
+                    Room {
+                        owner: ws,
+                        created: now,
+                        host: None,
+                        owner_confirmed: false,
+                        host_confirmed: false,
+                        active: false,
+                    },
                 );
                 self.participants.insert(ws, (room_id, "owner"));
-                return Ok(vec![(ws, json!({"type": "created", "expires_in": INVITE_SECONDS as i64, "stun_url": self.stun_url}))]);
+                return Ok(vec![(
+                    ws,
+                    json!({"type": "created", "expires_in": INVITE_SECONDS as i64, "stun_url": self.stun_url}),
+                )]);
             }
-            let Some(room) = self.rooms.get(&room_id) else { return Err(VisitError("邀請不存在")) };
+            let Some(room) = self.rooms.get(&room_id) else {
+                return Err(VisitError("邀請不存在"));
+            };
             if now - room.created >= INVITE_SECONDS && !room.active {
                 let mut out = self.end(&room_id, "expired");
                 out.push((ws, json!({"type": "error", "message": "邀請已過期"})));
@@ -120,17 +137,26 @@ impl Broker {
             let owner = room.owner;
             self.rooms.get_mut(&room_id).unwrap().host = Some(ws);
             self.participants.insert(ws, (room_id, "host"));
-            return Ok(vec![(owner, json!({"type": "join_request"})), (ws, json!({"type": "pending", "stun_url": self.stun_url}))]);
+            return Ok(vec![
+                (owner, json!({"type": "join_request"})),
+                (ws, json!({"type": "pending", "stun_url": self.stun_url})),
+            ]);
         }
 
-        let Some((room_id, role)) = self.participants.get(&ws).cloned() else { return Err(VisitError("尚未加入拜訪")) };
-        let Some(room) = self.rooms.get_mut(&room_id) else { return Err(VisitError("尚未加入拜訪")) };
+        let Some((room_id, role)) = self.participants.get(&ws).cloned() else {
+            return Err(VisitError("尚未加入拜訪"));
+        };
+        let Some(room) = self.rooms.get_mut(&room_id) else {
+            return Err(VisitError("尚未加入拜訪"));
+        };
         if !room.active && now - room.created >= INVITE_SECONDS {
             return Ok(self.end(&room_id, "expired"));
         }
         match kind {
             Some("confirm") => {
-                let Some(host) = room.host else { return Err(VisitError("尚無接待者")) };
+                let Some(host) = room.host else {
+                    return Err(VisitError("尚無接待者"));
+                };
                 if room.active {
                     return Err(VisitError("拜訪已開始"));
                 }
@@ -151,7 +177,9 @@ impl Broker {
                     return Err(VisitError("拜訪尚未經雙方確認"));
                 }
                 let peer = if role == "owner" { room.host } else { Some(room.owner) };
-                let Some(peer) = peer else { return Err(VisitError("接待者已離線")) };
+                let Some(peer) = peer else {
+                    return Err(VisitError("接待者已離線"));
+                };
                 let data = message.get("data").cloned().unwrap_or(Value::Null);
                 if k == "packet" {
                     if !data.as_str().is_some_and(|d| d.chars().count() <= MAX_PACKET_CHARS) {
@@ -189,11 +217,17 @@ mod tests {
     fn visit_requires_both_approvals_and_relays_opaque_packets() {
         let mut b = Broker::new(|| 0.0, None);
         assert_eq!(kinds(&b.handle(1, &json!({"type": "create", "room": ROOM}))), [(1, "created".into())]);
-        assert_eq!(kinds(&b.handle(2, &json!({"type": "join", "room": ROOM}))), [(1, "join_request".into()), (2, "pending".into())]);
+        assert_eq!(
+            kinds(&b.handle(2, &json!({"type": "join", "room": ROOM}))),
+            [(1, "join_request".into()), (2, "pending".into())]
+        );
         assert_eq!(kinds(&b.handle(2, &json!({"type": "packet", "data": "x"}))), [(2, "error".into())]);
         assert_eq!(kinds(&b.handle(1, &json!({"type": "confirm"}))), [(1, "waiting".into())]);
         assert_eq!(kinds(&b.handle(2, &json!({"type": "confirm"}))), [(1, "active".into()), (2, "active".into())]);
-        assert_eq!(b.handle(1, &json!({"type": "packet", "data": "opaque-ciphertext"})), [(2, json!({"type": "packet", "data": "opaque-ciphertext"}))]);
+        assert_eq!(
+            b.handle(1, &json!({"type": "packet", "data": "opaque-ciphertext"})),
+            [(2, json!({"type": "packet", "data": "opaque-ciphertext"}))]
+        );
         assert_eq!(kinds(&b.handle(1, &json!({"type": "signal", "data": "no"}))), [(1, "error".into())]);
         assert_eq!(b.disconnect(2), [(1, json!({"type": "ended", "reason": "disconnected"}))]);
         assert_eq!(b.handle(1, &json!({"type": "confirm"}))[0].1["message"], "尚未加入拜訪");
@@ -213,8 +247,14 @@ mod tests {
     #[test]
     fn service_supplies_its_stun_address_to_both_peers() {
         let mut b = Broker::new(|| 0.0, Some("stun:visit.example.org:3478".into()));
-        assert_eq!(b.handle(1, &json!({"type": "create", "room": ROOM}))[0].1["stun_url"], "stun:visit.example.org:3478");
-        assert_eq!(b.handle(2, &json!({"type": "join", "room": ROOM}))[1].1["stun_url"], "stun:visit.example.org:3478");
+        assert_eq!(
+            b.handle(1, &json!({"type": "create", "room": ROOM}))[0].1["stun_url"],
+            "stun:visit.example.org:3478"
+        );
+        assert_eq!(
+            b.handle(2, &json!({"type": "join", "room": ROOM}))[1].1["stun_url"],
+            "stun:visit.example.org:3478"
+        );
     }
 
     #[test]
@@ -227,6 +267,9 @@ mod tests {
         assert_eq!(b.handle(3, &json!({"type": "create", "room": ROOM}))[0].1["message"], "邀請已存在");
         b.handle(2, &json!({"type": "join", "room": ROOM}));
         assert_eq!(b.handle(3, &json!({"type": "join", "room": ROOM}))[0].1["message"], "邀請已使用");
-        assert_eq!(py_repr_len(&json!({"a": 1, "b": [true, null, "x'"]})), "{'a': 1, 'b': [True, None, \"x'\"]}".len());
+        assert_eq!(
+            py_repr_len(&json!({"a": 1, "b": [true, null, "x'"]})),
+            "{'a': 1, 'b': [True, None, \"x'\"]}".len()
+        );
     }
 }

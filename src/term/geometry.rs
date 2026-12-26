@@ -95,10 +95,49 @@ pub fn primitives(p: &Pose) -> Vec<Primitive> {
     b.add(p.head, 0.0, p.head, 0.0, p.head_r, p.head_r, 1.12, 0.8, HEAD, 0.0, zero, false);
     let cheek = head(c(1.0, -0.9));
     for side in [1.0, -1.0] {
-        b.add(cheek, side * 1.5 * hk, cheek - 0.6 + c(0.0, 0.2), side * 1.7 * hk, 1.75 * hk, 1.5 * hk, 1.0, 0.9, HEAD, 0.0, zero, false);
+        b.add(
+            cheek,
+            side * 1.5 * hk,
+            cheek - 0.6 + c(0.0, 0.2),
+            side * 1.7 * hk,
+            1.75 * hk,
+            1.5 * hk,
+            1.0,
+            0.9,
+            HEAD,
+            0.0,
+            zero,
+            false,
+        );
     }
-    b.add(head(c(2.5, -0.9)), 0.0, head(c(3.4, -0.1)), 0.0, 1.45 * hk, 0.9 * hk, 0.85, 0.7, MUZZLE, 0.0, zero, false);
-    b.add(head(c(2.2, 1.0)), 0.0, head(c(3.4, -0.1)), 0.0, 0.9 * hk, 0.7 * hk, 0.9, 0.7, MUZZLE, 0.0, zero, false);
+    b.add(
+        head(c(2.5, -0.9)),
+        0.0,
+        head(c(3.4, -0.1)),
+        0.0,
+        1.45 * hk,
+        0.9 * hk,
+        0.85,
+        0.7,
+        MUZZLE,
+        0.0,
+        zero,
+        false,
+    );
+    b.add(
+        head(c(2.2, 1.0)),
+        0.0,
+        head(c(3.4, -0.1)),
+        0.0,
+        0.9 * hk,
+        0.7 * hk,
+        0.9,
+        0.7,
+        MUZZLE,
+        0.0,
+        zero,
+        false,
+    );
     for side in [1.0, -1.0] {
         b.add(
             head(c(0.75, 2.4)),

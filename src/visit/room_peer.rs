@@ -28,7 +28,11 @@ pub struct Timing {
 impl Default for Timing {
     fn default() -> Self {
         let renew = LEASE_SECONDS / 3.0;
-        Timing { renew, retry: 3.0, host_silence: 2.0 * renew }
+        Timing {
+            renew,
+            retry: 3.0,
+            host_silence: 2.0 * renew,
+        }
     }
 }
 
@@ -39,7 +43,10 @@ pub enum PeerError {
     /// Python's RuntimeError.
     Runtime(String),
     Timeout,
-    Status { code: u16, retry_after: bool },
+    Status {
+        code: u16,
+        retry_after: bool,
+    },
     Transport(String),
 }
 
@@ -241,12 +248,16 @@ impl RoomPeer {
         if !s.members.contains(sender) || payload.len() > 8192 {
             return;
         }
-        let Ok(Value::Object(message)) = serde_json::from_str::<Value>(payload) else { return };
+        let Ok(Value::Object(message)) = serde_json::from_str::<Value>(payload) else {
+            return;
+        };
         if message.get("room").and_then(Value::as_str) != Some(self.room.as_str()) {
             return;
         }
         let kind = message.get("kind").and_then(Value::as_str).unwrap_or("");
-        let Some(term) = message.get("term").filter(|t| t.is_i64() || t.is_u64()).and_then(Value::as_i64) else { return };
+        let Some(term) = message.get("term").filter(|t| t.is_i64() || t.is_u64()).and_then(Value::as_i64) else {
+            return;
+        };
         if kind == "claimed" && term == s.term + 1 {
             signal(&mut s, sender, "claimed", term).set();
         }
@@ -290,7 +301,9 @@ impl RoomPeer {
     async fn wait(&self, member: &str, kind: &'static str, term: i64, timeout: Option<f64>) -> Result<(), PeerError> {
         let event = signal(&mut self.state.lock().unwrap(), member, kind, term);
         match timeout {
-            Some(t) => tokio::time::timeout(Duration::from_secs_f64(t), event.wait()).await.map_err(|_| PeerError::Timeout)?,
+            Some(t) => tokio::time::timeout(Duration::from_secs_f64(t), event.wait())
+                .await
+                .map_err(|_| PeerError::Timeout)?,
             None => event.wait().await,
         }
         *event.set.lock().unwrap() = false;
@@ -303,7 +316,13 @@ impl RoomPeer {
             b.extend(f);
         }
         let url = format!("{}/v2/rooms/{}/{action}", self.base_url, self.room);
-        let response = self.directory.post(url).json(&body).send().await.map_err(|e| PeerError::Transport(e.to_string()))?;
+        let response = self
+            .directory
+            .post(url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| PeerError::Transport(e.to_string()))?;
         read_json(response).await
     }
 
@@ -511,7 +530,10 @@ async fn read_json(response: reqwest::Response) -> Result<Value, PeerError> {
     let status = response.status();
     if !status.is_success() {
         let retry_after = response.headers().contains_key(reqwest::header::RETRY_AFTER);
-        return Err(PeerError::Status { code: status.as_u16(), retry_after });
+        return Err(PeerError::Status {
+            code: status.as_u16(),
+            retry_after,
+        });
     }
     response.json().await.map_err(|e| PeerError::Transport(e.to_string()))
 }
@@ -572,7 +594,11 @@ mod tests {
         let open = Arc::new(AtomicBool::new(true));
         a.attach(&b.identity, channel(&open, a, b)).unwrap();
         b.attach(&a.identity, channel(&open, b, a)).unwrap();
-        Link { open, a: a.clone(), b: b.clone() }
+        Link {
+            open,
+            a: a.clone(),
+            b: b.clone(),
+        }
     }
 
     async fn until(predicate: impl Fn() -> bool) {
@@ -616,8 +642,7 @@ mod tests {
                 } else {
                     "lookup".into()
                 };
-                let blocked = o.lock().unwrap().contains(&action)
-                    || (p.load(Ordering::SeqCst) && action == "renew" && r.swap(true, Ordering::SeqCst));
+                let blocked = o.lock().unwrap().contains(&action) || (p.load(Ordering::SeqCst) && action == "renew" && r.swap(true, Ordering::SeqCst));
                 let response = if blocked {
                     axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response()
                 } else {
@@ -630,12 +655,22 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        Directory { url, clock, outage, log, partition }
+        Directory {
+            url,
+            clock,
+            outage,
+            log,
+            partition,
+        }
     }
 
     impl Directory {
         fn seen(&self, action: &str, status: u16, at: Option<f64>) -> bool {
-            self.log.lock().unwrap().iter().any(|(a, s, t)| a == action && *s == status && at.is_none_or(|at| *t == at))
+            self.log
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(a, s, t)| a == action && *s == status && at.is_none_or(|at| *t == at))
         }
 
         fn now(&self) -> f64 {
@@ -691,7 +726,10 @@ mod tests {
         connect(&backup, &guest);
         let standby = guest.channel(&backup.identity).unwrap();
         // An announcement over a real channel alone cannot authorize promotion.
-        backup.channel(&guest.identity).unwrap().send(json!({"room": host.room, "kind": "claimed", "term": 2}).to_string());
+        backup
+            .channel(&guest.identity)
+            .unwrap()
+            .send(json!({"room": host.room, "kind": "claimed", "term": 2}).to_string());
         assert!(matches!(guest.follow_handoff(&backup.identity).await, Err(PeerError::Value(m)) if m.contains("目錄")));
         assert_eq!(guest.host(), host.identity);
 
@@ -719,7 +757,11 @@ mod tests {
 
     async fn abrupt_host_loss(silent: bool) {
         let d = directory().await;
-        let timing = Timing { renew: 0.12, retry: 0.04, host_silence: 0.4 };
+        let timing = Timing {
+            renew: 0.12,
+            retry: 0.04,
+            host_silence: 0.4,
+        };
         let [host, backup, guest] = players(&d, monotonic(), timing).await;
         let first = connect(&host, &backup);
         let second = connect(&host, &guest);
@@ -759,7 +801,9 @@ mod tests {
         until(|| d.seen("lookup", 503, Some(d.now()))).await;
         assert_eq!((backup.term(), guest.term()), (2, 1));
         d.outage.lock().unwrap().clear();
-        let (e, f) = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(election, follower) }).await.unwrap();
+        let (e, f) = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(election, follower) })
+            .await
+            .unwrap();
         e.unwrap().unwrap();
         f.unwrap().unwrap();
         assert_eq!((guest.host(), backup.host()), (backup.identity.clone(), backup.identity.clone()));
@@ -798,7 +842,16 @@ mod tests {
         d.partition.store(true, Ordering::SeqCst);
         let shared = d.clock.clone();
         let clock: Arc<dyn Fn() -> f64 + Send + Sync> = Arc::new(move || *shared.lock().unwrap());
-        let [host, backup, guest] = players(&d, clock, Timing { renew: 0.05, retry: 0.05, host_silence: 2.0 * LEASE_SECONDS / 3.0 }).await;
+        let [host, backup, guest] = players(
+            &d,
+            clock,
+            Timing {
+                renew: 0.05,
+                retry: 0.05,
+                host_silence: 2.0 * LEASE_SECONDS / 3.0,
+            },
+        )
+        .await;
         connect(&host, &backup);
         connect(&host, &guest);
         connect(&backup, &guest);

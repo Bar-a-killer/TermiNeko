@@ -50,19 +50,15 @@ pub struct VisitConnection {
 }
 
 impl VisitConnection {
-    pub async fn open(
-        service_url: &str,
-        invitation: Invitation,
-        role: &str,
-        stun_url: Option<String>,
-        direct: bool,
-    ) -> Result<VisitConnection, String> {
+    pub async fn open(service_url: &str, invitation: Invitation, role: &str, stun_url: Option<String>, direct: bool) -> Result<VisitConnection, String> {
         let room = invitation.room.clone();
         let secure = SecureSession::new(invitation, role)?;
         validate_service_url(service_url)?;
-        let mut config = WebSocketConfig::default();
-        config.max_message_size = Some(3_000_000);
-        config.max_frame_size = Some(3_000_000);
+        let config = WebSocketConfig {
+            max_message_size: Some(3_000_000),
+            max_frame_size: Some(3_000_000),
+            ..Default::default()
+        };
         let (socket, _) = tokio_tungstenite::connect_async_with_config(service_url, Some(config), false)
             .await
             .map_err(|e| format!("無法連上拜訪服務：{e}"))?;
@@ -83,7 +79,11 @@ impl VisitConnection {
         });
         let reader = tokio::spawn(read_loop(inner.clone(), stream));
         tokio::spawn(keepalive(Arc::downgrade(&inner)));
-        let connection = VisitConnection { inner, events: Mutex::new(rx), reader: std::sync::Mutex::new(Some(reader)) };
+        let connection = VisitConnection {
+            inner,
+            events: Mutex::new(rx),
+            reader: std::sync::Mutex::new(Some(reader)),
+        };
         let kind = if role == "owner" { "create" } else { "join" };
         connection.inner.send_raw(&json!({"type": kind, "room": room})).await?;
         Ok(connection)
@@ -170,7 +170,12 @@ impl Inner {
     }
 
     async fn send_raw(&self, message: &Value) -> Result<(), String> {
-        self.sink.lock().await.send(Message::Text(message.to_string())).await.map_err(|e| format!("連線中斷：{e}"))
+        self.sink
+            .lock()
+            .await
+            .send(Message::Text(message.to_string()))
+            .await
+            .map_err(|e| format!("連線中斷：{e}"))
     }
 
     fn open_channel(&self) -> Option<Arc<RTCDataChannel>> {
@@ -191,10 +196,22 @@ impl Inner {
             return Ok(peer.clone());
         }
         let stun = self.stun_url.lock().unwrap().clone();
-        let ice_servers = stun.map(|url| vec![RTCIceServer { urls: vec![url], ..Default::default() }]).unwrap_or_default();
+        let ice_servers = stun
+            .map(|url| {
+                vec![RTCIceServer {
+                    urls: vec![url],
+                    ..Default::default()
+                }]
+            })
+            .unwrap_or_default();
         let api = APIBuilder::new().build();
         let peer = Arc::new(
-            api.new_peer_connection(RTCConfiguration { ice_servers, ..Default::default() }).await.map_err(|e| e.to_string())?,
+            api.new_peer_connection(RTCConfiguration {
+                ice_servers,
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| e.to_string())?,
         );
         let weak = Arc::downgrade(self);
         peer.on_data_channel(Box::new(move |channel| {
@@ -269,7 +286,8 @@ impl Inner {
         peer.set_local_description(description).await.map_err(|e| e.to_string())?;
         let _ = gathered.recv().await;
         let local = peer.local_description().await.ok_or("沒有本機描述")?;
-        self.send_raw(&json!({"type": "signal", "data": {"type": local.sdp_type.to_string(), "sdp": local.sdp}})).await
+        self.send_raw(&json!({"type": "signal", "data": {"type": local.sdp_type.to_string(), "sdp": local.sdp}}))
+            .await
     }
 
     async fn offer_direct(self: Arc<Self>) {
@@ -293,8 +311,14 @@ impl Inner {
         let attempt = async {
             let sdp = signal.get("sdp").and_then(Value::as_str).ok_or("缺少 sdp")?.to_string();
             let peer = self.make_peer().await?;
-            let remote = if kind == Some("offer") { RTCSessionDescription::offer(sdp) } else { RTCSessionDescription::answer(sdp) };
-            peer.set_remote_description(remote.map_err(|e| e.to_string())?).await.map_err(|e| e.to_string())?;
+            let remote = if kind == Some("offer") {
+                RTCSessionDescription::offer(sdp)
+            } else {
+                RTCSessionDescription::answer(sdp)
+            };
+            peer.set_remote_description(remote.map_err(|e| e.to_string())?)
+                .await
+                .map_err(|e| e.to_string())?;
             if kind == Some("offer") {
                 let answer = peer.create_answer(None).await.map_err(|e| e.to_string())?;
                 self.describe(&peer, answer).await?;
@@ -317,7 +341,9 @@ async fn read_loop(inner: Arc<Inner>, mut stream: SplitStream<Socket>) {
                 _ => continue,
             };
             let message: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-            let Some(object) = message.as_object() else { return Err("訊息格式不正確".to_string()) };
+            let Some(object) = message.as_object() else {
+                return Err("訊息格式不正確".to_string());
+            };
             let kind = object.get("type").and_then(Value::as_str).unwrap_or("").to_string();
             if matches!(kind.as_str(), "created" | "pending") {
                 let mut stun = inner.stun_url.lock().unwrap();
@@ -388,7 +414,10 @@ mod tests {
     }
 
     async fn next(c: &VisitConnection) -> Value {
-        tokio::time::timeout(Duration::from_secs(8), c.next_event()).await.expect("event timeout").unwrap()
+        tokio::time::timeout(Duration::from_secs(8), c.next_event())
+            .await
+            .expect("event timeout")
+            .unwrap()
     }
 
     async fn await_type(c: &VisitConnection, wanted: &str) -> Value {
@@ -408,7 +437,9 @@ mod tests {
         assert_eq!(next(&owner).await["type"], "created");
         assert_eq!(owner.stun_url().as_deref(), Some("stun:visit.example.org:3478"));
         let code = invitation.code().unwrap();
-        let host = VisitConnection::open(&url, Invitation::from_code(&code).unwrap(), "host", None, false).await.unwrap();
+        let host = VisitConnection::open(&url, Invitation::from_code(&code).unwrap(), "host", None, false)
+            .await
+            .unwrap();
         assert_eq!(next(&owner).await["type"], "join_request");
         assert_eq!(next(&host).await["type"], "pending");
         assert_eq!(host.stun_url().as_deref(), Some("stun:visit.example.org:3478"));

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::poses::{Anim, EAT_LOW, Node, NODES, Pose, clamp, clamp01, common, key, mix, smooth, special};
+use super::poses::{Anim, EAT_LOW, NODES, Node, Pose, clamp, clamp01, common, key, mix, smooth, special};
 use crate::api::core::py_float;
 
 pub fn now() -> f64 {
@@ -37,7 +37,11 @@ pub fn world_width(width: f64, scale: f64) -> f64 {
 }
 
 pub fn bounds(width: f64) -> (f64, f64) {
-    if width >= 34.0 { (17.0, width - 17.0) } else { ((width / 2.0).floor(), (width / 2.0).floor()) }
+    if width >= 34.0 {
+        (17.0, width - 17.0)
+    } else {
+        ((width / 2.0).floor(), (width / 2.0).floor())
+    }
 }
 
 fn half(width: f64) -> f64 {
@@ -262,8 +266,11 @@ impl Script {
         let mut twist = 0.0;
         let facing;
         if turning {
-            let progress =
-                if seg.arc != 0.0 { u } else { smooth(u - (2.0 * PI * steps * u).sin() / (2.0 * PI * steps)) };
+            let progress = if seg.arc != 0.0 {
+                u
+            } else {
+                smooth(u - (2.0 * PI * steps * u).sin() / (2.0 * PI * steps))
+            };
             let a = (1.0 - seg.f0) * PI / 2.0;
             let delta = (seg.f0 - seg.f1) * PI / 2.0;
             let head = a + delta * clamp01(1.65 * progress);
@@ -275,9 +282,7 @@ impl Script {
         }
         let mut envelope = smooth(into.min(seg.duration - into) / 0.2);
         let last = self.segments.len() - 1;
-        if (index == 0 && into < 0.2 && seg.anim != Anim::Still)
-            || (index == last && seg.duration - into < 0.2 && 0.2 <= into)
-        {
+        if (index == 0 && into < 0.2 && seg.anim != Anim::Still) || (index == last && seg.duration - into < 0.2 && 0.2 <= into) {
             envelope = 1.0;
         }
         let distance = if seg.anim == Anim::Turn {
@@ -316,8 +321,16 @@ pub fn movement_timeline(script: &Script, speed: f64) -> std::borrow::Cow<'_, Sc
     let mut starts: Vec<(f64, f64)> = Vec::new();
     for seg in &script.segments {
         starts.push((seg.start, timed.t));
-        let duration = if matches!(seg.anim, Anim::Walk | Anim::Run) { seg.duration / speed } else { seg.duration };
-        timed.segments.push(Segment { start: timed.t, duration, ..seg.clone() });
+        let duration = if matches!(seg.anim, Anim::Walk | Anim::Run) {
+            seg.duration / speed
+        } else {
+            seg.duration
+        };
+        timed.segments.push(Segment {
+            start: timed.t,
+            duration,
+            ..seg.clone()
+        });
         timed.t += duration;
     }
     starts.push((script.t, timed.t));
@@ -636,7 +649,10 @@ pub fn read_pane(path: &Path, width: f64) -> Option<Playback> {
     }
     let content = std::fs::read(path).ok()?;
     let cached = CACHE.with(|c| {
-        c.borrow().iter().find(|(b, w, _)| *b == content && *w == width.to_bits()).map(|(_, _, p)| p.clone())
+        c.borrow()
+            .iter()
+            .find(|(b, w, _)| *b == content && *w == width.to_bits())
+            .map(|(_, _, p)| p.clone())
     });
     if let Some(p) = cached {
         return p;

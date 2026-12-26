@@ -59,7 +59,11 @@ enum Error {
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        if e.kind() == std::io::ErrorKind::BrokenPipe { Error::Pipe } else { Error::Message(e.to_string()) }
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            Error::Pipe
+        } else {
+            Error::Message(e.to_string())
+        }
     }
 }
 
@@ -128,7 +132,11 @@ fn dispatch(args: &[String]) -> Result<i32, Error> {
         "trace" => super::diagnostics::trace(int(1, 60) as f64),
         #[cfg(unix)]
         "" | "pane" => {
-            let pane = if cmd.is_empty() { path.with_file_name("pane-term.json") } else { path.clone() };
+            let pane = if cmd.is_empty() {
+                path.with_file_name("pane-term.json")
+            } else {
+                path.clone()
+            };
             super::terminal::fullscreen(&care::name(), &pane)?;
         }
         #[cfg(unix)]

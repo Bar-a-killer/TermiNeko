@@ -51,7 +51,11 @@ impl std::fmt::Display for ColorError {
 }
 
 pub fn apply_fur_color(value: &str) -> Result<Option<u32>, ColorError> {
-    let rgb = if value == "reset" { None } else { Some(parse_color(value).map_err(ColorError::Invalid)?) };
+    let rgb = if value == "reset" {
+        None
+    } else {
+        Some(parse_color(value).map_err(ColorError::Invalid)?)
+    };
     set_fur_color(rgb).map_err(ColorError::Io)?;
     Ok(rgb)
 }

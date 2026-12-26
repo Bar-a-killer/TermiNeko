@@ -5,7 +5,7 @@ description: 在使用者想查看或照顧 neko 終端機虛擬貓時使用，�
 
 # 照顧 neko
 
-透過 shell 執行 `neko-core`。若已設定 `NEKO_CORE`，使用該執行檔；在 neko 專案中也可直接用 `.venv/bin/neko-core`。若找不到核心，請說明可在 neko 專案執行 `make venv`，再把 `NEKO_CORE` 指向該執行檔的絕對路徑。沿用目前的 `NEKO_STATE` 或核心預設存檔。
+透過 shell 執行 `neko-core`。若已設定 `NEKO_CORE`，使用該執行檔；在 neko 專案中也可直接用 `target/release/neko-core`。若找不到核心，請說明可在 neko 專案執行 `make build`，再把 `NEKO_CORE` 指向該執行檔的絕對路徑。沿用目前的 `NEKO_STATE` 或核心預設存檔。
 
 | 使用者想做什麼 | 傳給核心的參數 |
 |---|---|

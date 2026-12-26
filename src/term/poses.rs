@@ -43,9 +43,32 @@ impl Pose {
     pub fn array(&self) -> [f64; POSE_LEN] {
         let p = self;
         [
-            p.hip.re, p.hip.im, p.hip_r, p.chest.re, p.chest.im, p.chest_r, p.head.re, p.head.im, p.head_r, p.tilt,
-            p.fnp.re, p.fnp.im, p.ffp.re, p.ffp.im, p.bnp.re, p.bnp.im, p.bfp.re, p.bfp.im, p.hock.re, p.hock.im,
-            p.tail_c.re, p.tail_c.im, p.tail_t.re, p.tail_t.im, p.eye, p.mouth,
+            p.hip.re,
+            p.hip.im,
+            p.hip_r,
+            p.chest.re,
+            p.chest.im,
+            p.chest_r,
+            p.head.re,
+            p.head.im,
+            p.head_r,
+            p.tilt,
+            p.fnp.re,
+            p.fnp.im,
+            p.ffp.re,
+            p.ffp.im,
+            p.bnp.re,
+            p.bnp.im,
+            p.bfp.re,
+            p.bfp.im,
+            p.hock.re,
+            p.hock.im,
+            p.tail_c.re,
+            p.tail_c.im,
+            p.tail_t.re,
+            p.tail_t.im,
+            p.eye,
+            p.mouth,
         ]
     }
 
@@ -171,7 +194,24 @@ const fn pose(
     tail_c: C,
     tail_t: C,
 ) -> Pose {
-    Pose { hip, hip_r, chest, chest_r, head, head_r, tilt, fnp, ffp, bnp, bfp, hock, tail_c, tail_t, eye: 0.0, mouth: 0.0 }
+    Pose {
+        hip,
+        hip_r,
+        chest,
+        chest_r,
+        head,
+        head_r,
+        tilt,
+        fnp,
+        ffp,
+        bnp,
+        bfp,
+        hock,
+        tail_c,
+        tail_t,
+        eye: 0.0,
+        mouth: 0.0,
+    }
 }
 
 pub const SIT: Pose = pose(
@@ -260,7 +300,11 @@ pub const EAT: Pose = Pose {
         c(-12.5, 13.0),
     )
 };
-pub const EAT_LOW: Pose = Pose { head: c(9.6, 6.6), tilt: -0.68, ..EAT };
+pub const EAT_LOW: Pose = Pose {
+    head: c(9.6, 6.6),
+    tilt: -0.68,
+    ..EAT
+};
 pub const CROUCH: Pose = pose(
     c(-4.6, 5.0),
     3.1,
@@ -313,9 +357,26 @@ pub const STRETCH: Pose = Pose {
         c(-6.5, 16.0),
     )
 };
-pub const GROOM: Pose = Pose { head: c(3.3, 13.2), tilt: -0.45, fnp: c(6.4, 11.4), eye: 1.0, ..SIT };
-pub const YAWN: Pose = Pose { head: c(2.4, 13.8), tilt: 0.4, mouth: 1.0, eye: 1.0, ..SIT };
-pub const HAPPY: Pose = Pose { head: c(2.8, 13.4), tilt: 0.15, eye: 2.0, ..SIT };
+pub const GROOM: Pose = Pose {
+    head: c(3.3, 13.2),
+    tilt: -0.45,
+    fnp: c(6.4, 11.4),
+    eye: 1.0,
+    ..SIT
+};
+pub const YAWN: Pose = Pose {
+    head: c(2.4, 13.8),
+    tilt: 0.4,
+    mouth: 1.0,
+    eye: 1.0,
+    ..SIT
+};
+pub const HAPPY: Pose = Pose {
+    head: c(2.8, 13.4),
+    tilt: 0.15,
+    eye: 2.0,
+    ..SIT
+};
 pub const MEOW: Pose = Pose { tilt: 0.3, mouth: 0.7, ..SIT };
 
 pub fn key(node: Node) -> Pose {

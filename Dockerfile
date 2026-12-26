@@ -1,16 +1,13 @@
-FROM python:3.11-slim
+FROM rust:1-slim AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY assets/ ./assets/
+COPY src/ ./src/
+RUN cargo build --release --locked --bin neko-visit-service
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-
-WORKDIR /app
-
-COPY pyproject.toml README.md ./
-COPY neko_api/ ./neko_api/
-COPY neko_terminal/ ./neko_terminal/
-COPY neko_visit/ ./neko_visit/
-
-RUN python -m pip install --no-cache-dir ".[visit-server]" \
-    && python -c "import uvicorn; from neko_visit.service import app; assert app.title"
-
-CMD ["python", "-m", "neko_visit.service"]
+FROM debian:stable-slim
+COPY --from=build /src/target/release/neko-visit-service /usr/local/bin/neko-visit-service
+USER 65534:65534
+# 未指定 --host 時，PORT 會讓服務監聽 0.0.0.0。
+ENV PORT=8765
+CMD ["neko-visit-service"]

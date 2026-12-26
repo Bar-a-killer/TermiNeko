@@ -64,7 +64,11 @@ pub struct Cell {
 
 impl Cell {
     fn blank() -> Cell {
-        Cell { data: " ".into(), attrs: Attrs::default(), generation: 0 }
+        Cell {
+            data: " ".into(),
+            attrs: Attrs::default(),
+            generation: 0,
+        }
     }
 
     pub fn occupied(&self) -> bool {
@@ -206,7 +210,12 @@ impl Screen {
             columns,
             lines,
             rows: Vec::new(),
-            cursor: Cursor { x: 0, y: 0, attrs: Attrs::default(), hidden: false },
+            cursor: Cursor {
+                x: 0,
+                y: 0,
+                attrs: Attrs::default(),
+                hidden: false,
+            },
             margins: None,
             origin_mode: false,
             autowrap: true,
@@ -226,7 +235,10 @@ impl Screen {
 
     fn fresh_row(&mut self) -> Row {
         self.next_id += 1;
-        Row { id: self.next_id, cells: vec![Cell::blank(); self.columns] }
+        Row {
+            id: self.next_id,
+            cells: vec![Cell::blank(); self.columns],
+        }
     }
 
     fn generation(&mut self) -> u64 {
@@ -236,7 +248,11 @@ impl Screen {
 
     fn written(&mut self, data: &str, attrs: Attrs) -> Cell {
         let generation = self.generation();
-        Cell { data: data.into(), attrs, generation }
+        Cell {
+            data: data.into(),
+            attrs,
+            generation,
+        }
     }
 
     /// Forget the contents of one row, as if it had never been written.
@@ -257,7 +273,12 @@ impl Screen {
         self.autowrap = true;
         self.insert_mode = false;
         self.newline_mode = false;
-        self.cursor = Cursor { x: 0, y: 0, attrs: Attrs::default(), hidden: false };
+        self.cursor = Cursor {
+            x: 0,
+            y: 0,
+            attrs: Attrs::default(),
+            hidden: false,
+        };
         self.g0_graphics = false;
         self.g1_graphics = false;
         self.shifted = false;
@@ -341,7 +362,13 @@ impl Screen {
                     self.rows[y].cells[x + 1] = cell;
                 }
             } else if combining {
-                let target = if x > 0 { Some((y, x - 1)) } else if y > 0 { Some((y - 1, self.columns - 1)) } else { None };
+                let target = if x > 0 {
+                    Some((y, x - 1))
+                } else if y > 0 {
+                    Some((y - 1, self.columns - 1))
+                } else {
+                    None
+                };
                 if let Some((ty, tx)) = target {
                     let mut cell = self.rows[ty].cells[tx].clone();
                     cell.data.push(ch);
@@ -609,7 +636,10 @@ impl Screen {
             self.margins = None;
             return;
         }
-        let current = self.margins.unwrap_or(Margins { top: 0, bottom: self.lines - 1 });
+        let current = self.margins.unwrap_or(Margins {
+            top: 0,
+            bottom: self.lines - 1,
+        });
         let top = top.map_or(current.top, |t| t.saturating_sub(1).min(self.lines - 1));
         let bottom = bottom.map_or(current.bottom, |b| b.saturating_sub(1).min(self.lines - 1));
         if bottom > top {
@@ -656,9 +686,7 @@ impl Screen {
                             c
                         }
                         Some(2) => {
-                            let c = (params.len() >= i + 4).then(|| {
-                                Color::Rgb(params[i + 1] as u8, params[i + 2] as u8, params[i + 3] as u8)
-                            });
+                            let c = (params.len() >= i + 4).then(|| Color::Rgb(params[i + 1] as u8, params[i + 2] as u8, params[i + 3] as u8));
                             i += 4;
                             c
                         }
@@ -731,7 +759,9 @@ impl Screen {
     }
 
     fn apply_csi(&mut self, csi: &str) {
-        let Some(last) = csi.chars().last() else { return };
+        let Some(last) = csi.chars().last() else {
+            return;
+        };
         let inner = &csi[..csi.len() - last.len_utf8()];
         let private = inner.starts_with('?');
         let params_text = inner.trim_start_matches('?');

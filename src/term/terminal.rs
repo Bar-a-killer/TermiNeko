@@ -64,7 +64,11 @@ pub fn status_panel(status: &StatusLine, cols: usize, rows: usize) -> String {
     let mut title = "貓咪狀態".to_string();
     let mut lines: Vec<String>;
     if !status.has_cat() {
-        lines = vec![if status.error.is_empty() { "無法讀取貓咪狀態".into() } else { status.error.clone() }];
+        lines = vec![if status.error.is_empty() {
+            "無法讀取貓咪狀態".into()
+        } else {
+            status.error.clone()
+        }];
     } else {
         title += &format!(" · {}", cat["name"].as_str().unwrap_or(""));
         let dead = cat["dead"].as_bool().unwrap_or(false);
@@ -211,7 +215,11 @@ fn run_fullscreen(name: &str, path: &Path) -> std::io::Result<()> {
                 }
             }
             nutrition = nutrition.replacen(&format!(" {name} "), " ", 1);
-            let left = if t < until { message_text.clone() } else { format!("{name} {}  {nutrition}", frame.caption) };
+            let left = if t < until {
+                message_text.clone()
+            } else {
+                format!("{name} {}  {nutrition}", frame.caption)
+            };
             let left = format!("  {left}");
             let mut keys = format!("s 狀態  f 毛色  e 吃飯  p 摸摸  b 丟球  c 叫牠  j 跳  n 哄睡  +/- 大小（×{k:.1}）  q 離開");
             if text_width(&left) + text_width(&keys) + 2 > w {

@@ -23,9 +23,7 @@ const SYNC_OFF: &[u8] = b"\x1b[?2026l";
 static MARGINS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u)^\x1b\[([0-9;]*)r$").unwrap());
 static PRIVATE_MODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u)^\x1b\[\?([0-9;]+)([lh])$").unwrap());
 static CELL_EDIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u)^\x1b\[\??([0-9]*)([JKXP@ST])$").unwrap());
-static CONTROL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s-u)\x1b(?:\[[0-?]*[ -/]*[@-~]|[\]PX^_].*?(?:\x07|\x1b\\)|[ -/]*[0-~])").unwrap()
-});
+static CONTROL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s-u)\x1b(?:\[[0-?]*[ -/]*[@-~]|[\]PX^_].*?(?:\x07|\x1b\\)|[ -/]*[0-~])").unwrap());
 
 pub fn bar_text(text: &str, cols: usize) -> String {
     let width = cols.saturating_sub(1); // Leave the last column clear to avoid terminal wrapping.
@@ -124,8 +122,8 @@ impl Display {
                         mask |= 1 << col;
                     }
                 }
-                // Columns past 128 are always treated as occupied.
-                if row.cells.len() > 128 { mask } else { mask }
+                // occupied_at reads columns past 128 from the screen directly.
+                mask
             })
             .collect();
         self.occupied = occupied;
@@ -179,7 +177,11 @@ impl Display {
                         self.bar_erased = true;
                         let lines = self.screen().lines;
                         self.erased_ranges.push(((0, 0), (lines, 0)));
-                        self.alt = if enable { Some(Screen::new(self.primary.columns, self.primary.lines)) } else { None };
+                        self.alt = if enable {
+                            Some(Screen::new(self.primary.columns, self.primary.lines))
+                        } else {
+                            None
+                        };
                     }
                 }
             }
@@ -199,10 +201,7 @@ impl Display {
                 self.end_sync = !self.synchronized;
                 if self.end_sync {
                     // Commit the application's update after any replacement pixels.
-                    let remaining: Vec<&[u8]> = p
-                        .split(|&b| b == b';')
-                        .filter(|s| !s.is_empty() && parse_usize(s) != Some(2026))
-                        .collect();
+                    let remaining: Vec<&[u8]> = p.split(|&b| b == b';').filter(|s| !s.is_empty() && parse_usize(s) != Some(2026)).collect();
                     token = if remaining.is_empty() {
                         Vec::new()
                     } else {
@@ -243,7 +242,11 @@ impl Display {
                     if (1..=3).contains(&count) {
                         first = (if op == b'J' { 0 } else { y }, 0);
                     }
-                    last = if count == 1 { (y, x) } else { (if op == b'J' { scr.lines } else { y }, scr.columns) };
+                    last = if count == 1 {
+                        (y, x)
+                    } else {
+                        (if op == b'J' { scr.lines } else { y }, scr.columns)
+                    };
                     if op == b'J' && matches!(count, 0 | 2 | 3) {
                         self.bar_erased = true;
                     }
@@ -327,7 +330,11 @@ impl Display {
             if scr.cell(scr.cursor.y, col).is_some_and(|c| c.data.is_empty()) && col > 0 {
                 col -= 1;
             }
-            let cell = scr.cell(scr.cursor.y, col).cloned().unwrap_or(Cell { data: " ".into(), attrs: Attrs::default(), generation: 0 });
+            let cell = scr.cell(scr.cursor.y, col).cloned().unwrap_or(Cell {
+                data: " ".into(),
+                attrs: Attrs::default(),
+                generation: 0,
+            });
             cursor(row, col) + &restore_text(&cell)
         } else {
             cursor(row, col)
@@ -483,7 +490,12 @@ impl Default for Overlay {
 
 impl Overlay {
     pub fn new() -> Overlay {
-        Overlay { pos: None, travel: None, drawn: HashMap::new(), wander_at: now() + 8.0 }
+        Overlay {
+            pos: None,
+            travel: None,
+            drawn: HashMap::new(),
+            wander_at: now() + 8.0,
+        }
     }
 
     pub fn paint(&mut self, want: HashMap<(usize, usize), Px>, display: &Display) -> String {
@@ -563,7 +575,9 @@ impl Overlay {
     fn start_move(&mut self, display: &Display, dest: Option<(usize, usize)>, frame: &Frame, k: f64, h: usize) {
         let start = self.pos;
         self.pos = dest;
-        let (Some(start), Some(dest)) = (start, dest) else { return };
+        let (Some(start), Some(dest)) = (start, dest) else {
+            return;
+        };
         if start == dest {
             return;
         }
@@ -592,16 +606,26 @@ impl Overlay {
                 .find(|&x| band(x, x, row.min(y), row.max(y) + h) && band(col, x, row, row + h) && band(x, goal, y, y + h));
             if via.is_none() {
                 let mut edges = [(-half - 1) as f64, (cols as i64 + half) as f64];
-                edges.sort_by(|a, b| {
-                    ((a - col).abs() + (a - goal).abs()).partial_cmp(&((b - col).abs() + (b - goal).abs())).unwrap()
-                });
+                edges.sort_by(|a, b| ((a - col).abs() + (a - goal).abs()).partial_cmp(&((b - col).abs() + (b - goal).abs())).unwrap());
                 via = edges.into_iter().find(|&x| band(col, x, row, row + h) && band(x, goal, y, y + h));
                 edge = true;
             }
         }
         match via {
             Some(via) => {
-                self.travel = Some(Travel { col, row, goal, y, via, edge, k, cols, distance: 0.0, hop: 0, facing: 1.0 });
+                self.travel = Some(Travel {
+                    col,
+                    row,
+                    goal,
+                    y,
+                    via,
+                    edge,
+                    k,
+                    cols,
+                    distance: 0.0,
+                    hop: 0,
+                    facing: 1.0,
+                });
                 log(&format!("go {start:?} -> {dest:?} via {via}"));
             }
             None => log(&format!("no path {start:?} -> {dest:?}")),
@@ -641,9 +665,7 @@ impl Overlay {
                             Some((c.1, c.2))
                         };
                     } else if let Some((px, py)) = self.pos {
-                        let score = |c: &(f64, usize, usize)| {
-                            c.0 - 0.05 * ((c.1 as f64 - px as f64).abs() + (c.2 as f64 - py as f64).abs())
-                        };
+                        let score = |c: &(f64, usize, usize)| c.0 - 0.05 * ((c.1 as f64 - px as f64).abs() + (c.2 as f64 - py as f64).abs());
                         let mut best = &choices[0];
                         for c in &choices[1..] {
                             if score(c) > score(best) {
@@ -674,7 +696,9 @@ impl Overlay {
             (x, y) = (sx, sy);
         } else {
             self.travel = None;
-            let Some(pos) = self.pos else { return self.paint(HashMap::new(), display) };
+            let Some(pos) = self.pos else {
+                return self.paint(HashMap::new(), display);
+            };
             (x, y) = pos;
             if !display.blank(x as i64, y as i64, WIDTH as i64, h as i64) {
                 self.pos = None;
@@ -882,10 +906,18 @@ fn session(pid: i32, master: i32, mut cols: usize, mut rows: usize, name: &str, 
             let nutrition = status.get(false);
             if t >= next_frame {
                 next_frame = t + 0.08;
-                update += &if status.dead { cat.paint(HashMap::new(), &display) } else { cat.frame(&display, path, now()) };
+                update += &if status.dead {
+                    cat.paint(HashMap::new(), &display)
+                } else {
+                    cat.frame(&display, path, now())
+                };
             }
             let text = if pending.is_some() {
-                if rebirth_pending { "重生中…".to_string() } else { "餵食中…".to_string() }
+                if rebirth_pending {
+                    "重生中…".to_string()
+                } else {
+                    "餵食中…".to_string()
+                }
             } else if t < until {
                 message.clone()
             } else if nutrition.is_empty() {
@@ -919,7 +951,12 @@ pub fn shell(name: &str, path: &Path) -> std::io::Result<i32> {
     }
     let (cols, rows) = tty::size(0)?;
     let mut master: libc::c_int = -1;
-    let ws = libc::winsize { ws_row: 1.max(rows.saturating_sub(1)) as u16, ws_col: cols.max(1) as u16, ws_xpixel: 0, ws_ypixel: 0 };
+    let ws = libc::winsize {
+        ws_row: 1.max(rows.saturating_sub(1)) as u16,
+        ws_col: cols.max(1) as u16,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
     let pid = unsafe { libc::forkpty(&mut master, std::ptr::null_mut(), std::ptr::null(), &ws) };
     if pid < 0 {
         return Err(std::io::Error::last_os_error());
@@ -951,4 +988,138 @@ pub fn shell(name: &str, path: &Path) -> std::io::Result<i32> {
     } else {
         1
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(display: &Display, y: usize) -> String {
+        display.screen().rows[y]
+            .cells
+            .iter()
+            .map(|c| if c.data.is_empty() { "" } else { c.data.as_str() })
+            .collect()
+    }
+
+    fn with_cat() -> Overlay {
+        let mut cat = Overlay::new();
+        cat.drawn.insert((10, 50), ('▀' as u32, 0x123456, 0));
+        cat
+    }
+
+    #[test]
+    fn shell_buffers_split_sequences_and_restores_primary_screen() {
+        let mut display = Display::new(80, 23);
+        assert_eq!(display.process(b"hello\x1b["), b"hello");
+        assert_eq!(display.process(b"r"), b"\x1b[1;23r");
+        display.process(b"\x1b[?1049h");
+        assert!(display.alternate());
+        display.process("編輯".as_bytes());
+        display.process(b"\x1b[?1049l");
+        assert!(!display.alternate());
+        assert!(row(&display, 0).starts_with("hello"));
+        assert!(!display.blank(0, 0, 5, 1));
+        assert!(display.blank(5, 0, 40, 1));
+    }
+
+    #[test]
+    fn prompt_edits_leave_cat_and_bar_intact() {
+        let mut display = Display::new(80, 23);
+        let mut cat = with_cat();
+        // ZLE sends these in separate PTY reads, including split UTF-8 and CSI.
+        let parts: [&[u8]; 10] = [
+            b"neko% ",
+            b"\xe8",
+            b"\xb2\x93",
+            b"\x08",
+            b"\x1b[",
+            b"K",
+            b"\x1b[31m",
+            b"a\x1b[0m",
+            b"\x1b[11;60H\x1b[K",
+            b"\x1b[1;1H\n",
+        ];
+        let mut sent = Vec::new();
+        for part in parts {
+            let (erase, shown) = cat.forward(&mut display, part);
+            assert!(erase.is_empty());
+            assert!(!cat.drawn.is_empty());
+            assert!(!display.bar_erased);
+            sent.extend(shown);
+        }
+        assert_eq!(sent, parts.concat());
+    }
+
+    #[test]
+    fn feeding_message_fits_on_one_terminal_row() {
+        for cols in [1, 12, 24, 40, 80] {
+            let text = bar_text("吃了 40 克\r\n（50 kcal）\t吃飽了", cols);
+            assert!(text.chars().all(|c| !c.is_control()));
+            assert!(super::super::tty::text_width(&text) < cols);
+        }
+    }
+
+    #[test]
+    fn status_bar_stays_on_bottom_row_and_restores_shell_mode() {
+        for wrap in [true, false] {
+            let mut display = Display::new(40, 4);
+            let mut terminal = Display::new(40, 5);
+            let toggle: &[u8] = if wrap { b"\x1b[?7h" } else { b"\x1b[?7l" };
+            let first = display.process(&[toggle, b"prompt> "].concat());
+            terminal.process(&first);
+            for text in ["餵食中…", "肚子49%"] {
+                let update = display.status_bar(text, 40, 5);
+                let packet = display.packet(b"", Vec::new(), &update);
+                terminal.process(&packet);
+                assert!(row(&terminal, 4).trim().starts_with(text));
+                assert_eq!(row(&terminal, 0).trim(), "prompt>");
+                assert_eq!((terminal.screen().cursor.y, terminal.screen().cursor.x), (0, 8));
+                assert_eq!(terminal.screen().autowrap, wrap);
+            }
+        }
+    }
+
+    #[test]
+    fn output_displacing_the_cat_restores_old_surface() {
+        let outputs: [&[u8]; 4] = [b"\x1b[11;51H\x1b[K", b"\x1b[23;1H\n", b"\x1b[S", b"\x1b[?1049h"];
+        for output in outputs {
+            let mut display = Display::new(80, 23);
+            let mut cat = with_cat();
+            let (erase, shown) = cat.forward(&mut display, output);
+            assert!(erase.windows(8).any(|w| w == b"\x1b[11;51H"), "{output:?}");
+            assert_eq!(shown, output);
+            assert!(cat.drawn.is_empty());
+        }
+    }
+
+    #[test]
+    fn cursor_restoration_preserves_wide_glyph_at_wrap_boundary() {
+        let mut display = Display::new(8, 4);
+        display.process("123456貓".as_bytes());
+        assert_eq!(display.screen().cursor.x, 8);
+        let decorated = display.decorate("\x1b[3;2H!");
+        display.process(decorated.as_bytes());
+        display.process(b"a");
+        assert_eq!(row(&display, 0), "123456貓");
+        assert_eq!(row(&display, 1), "a       ");
+    }
+
+    #[test]
+    fn shell_and_cat_finish_one_synchronized_update() {
+        let mut display = Display::new(80, 23);
+        let mut cat = with_cat();
+        let (e, s) = cat.forward(&mut display, SYNC_ON);
+        assert_eq!(display.packet(&e, s, ""), SYNC_ON);
+        let data = b"\x1b[2J";
+        let (e, s) = cat.forward(&mut display, &[&data[..], SYNC_OFF].concat());
+        let packet = display.packet(&e, s, "▀");
+        assert!(display.bar_erased);
+        let find = |needle: &[u8]| packet.windows(needle.len()).position(|w| w == needle).unwrap();
+        assert!(find(b"\x1b[11;51H") < find(data) && find(data) < find("▀".as_bytes()));
+        assert_eq!(packet.windows(SYNC_OFF.len()).filter(|w| *w == SYNC_OFF).count(), 1);
+        assert!(packet.ends_with(SYNC_OFF));
+        let (e, s) = cat.forward(&mut display, b"a");
+        assert_eq!(display.packet(&e, s, ""), b"a");
+    }
 }

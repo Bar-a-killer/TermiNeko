@@ -82,7 +82,9 @@ impl Store {
         let fail = |e: &dyn std::fmt::Display| StateReadError(format!("無法讀取貓咪存檔 {}：{e}", self.path.display()));
         let bytes = match std::fs::read(&self.path) {
             Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Cat::new(None, now), true)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((Cat::new(None, now), true));
+            }
             Err(e) => return Err(fail(&e)),
         };
         let text = String::from_utf8(bytes).map_err(|e| fail(&e))?;
@@ -117,12 +119,7 @@ impl Store {
 
     /// 讀出貓並算到現在，交給 `body` 修改。首次領養、轉換舊檔或死亡時，查詢也會存檔。
     /// `body` 回傳錯誤時不會存檔（死亡除外，死亡在交給 `body` 之前就先存好）。
-    pub fn edit<R, E>(
-        &self,
-        now: Option<f64>,
-        read_only: bool,
-        body: impl FnOnce(&mut Cat) -> Result<R, E>,
-    ) -> Result<Result<R, E>, StateReadError> {
+    pub fn edit<R, E>(&self, now: Option<f64>, read_only: bool, body: impl FnOnce(&mut Cat) -> Result<R, E>) -> Result<Result<R, E>, StateReadError> {
         let io = |e: std::io::Error| StateReadError(format!("無法讀取貓咪存檔 {}：{e}", self.path.display()));
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(io)?;

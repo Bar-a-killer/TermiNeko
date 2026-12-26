@@ -4,23 +4,18 @@ on:
   workflow_call:
   workflow_dispatch:
   push:
-    branches: [port/python-terminal, integration/windows-loading]
+    branches: [main]
     tags: ['windows-desktop-*']
     paths:
       - .github/workflows/windows-visit.yml
-      - neko_api/**
-      - neko_terminal/**
-      - neko_visit/**
-      - packaging/build_renderer.py
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - assets/**
+      - src/**
       - packaging/build_windows.ps1
-      - packaging/windows_entry.py
-      - packaging/splash.png
-      - pyproject.toml
-      - tests/test_visit_*.py
-      - tests/test_core.py
-      - tests/test_api.py
   pull_request:
-    branches: [port/python-terminal]
+    branches: [main]
 
 permissions:
   contents: read
@@ -30,22 +25,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-      - name: Install dependencies
-        run: python -m pip install -e '.[dev,visit]'
+      - uses: dtolnay/rust-toolchain@stable
       - name: Test Windows-compatible modules
-        run: >-
-          python -m pytest -q
-          tests/test_visit_crypto.py
-          tests/test_visit_service.py
-          tests/test_visit_client.py
-          tests/test_visit_preview.py
-          tests/test_visit_cat_image.py
-          tests/test_visit_windows.py
-          tests/test_core.py
-          tests/test_api.py
+        run: cargo test --locked --features desktop --lib
       - name: Build executable
         shell: pwsh
         env:
@@ -74,7 +56,7 @@ jobs:
     needs: test-and-package
     if: >-
       github.event_name != 'pull_request' &&
-      (github.ref == 'refs/heads/port/python-terminal' || startsWith(github.ref, 'refs/tags/windows-desktop-'))
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/windows-desktop-'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
