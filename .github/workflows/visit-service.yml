@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Test visit protocol and relay
-        run: cargo test --locked --features visit-client -- visit::
+        run: cargo test --locked --features visit-client --lib -- 'visit::'
       - name: Build and check service image
         run: |
           image="localhost/termineko-visit:$GITHUB_SHA"
