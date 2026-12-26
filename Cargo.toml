@@ -17,7 +17,7 @@ desktop = ["visit-client", "dep:eframe", "dep:image", "dep:xcap", "dep:rfd", "de
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rand = "0.8"
 libc = "0.2"

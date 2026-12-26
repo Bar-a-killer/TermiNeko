@@ -23,7 +23,7 @@ pub fn status(c: &Cat, now: Option<f64>) -> Value {
         formula += &format!(" × {}", fmt::g(c.burn_multiplier()));
     }
     let dry = food("dry").unwrap();
-    let cap = if c.dead { 150.0 } else { 149.9 };
+    let cap: f64 = if c.dead { 150.0 } else { 149.9 };
     let mut m = Map::new();
     m.insert("name".into(), json!(c.name));
     m.insert("dead".into(), json!(c.dead));
