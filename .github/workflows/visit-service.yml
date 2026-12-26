@@ -1,0 +1,47 @@
+name: Publish visit service
+on:
+  push:
+    branches: [deploy/visit-service]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/deploy/visit-service'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Test visit protocol and relay
+        run: |
+          python -m pip install '.[dev,visit-server]' 'aiortc>=1.10'
+          python -m pytest -q tests/test_visit_crypto.py tests/test_visit_service.py tests/test_visit_client.py
+      - name: Build and check service image
+        run: |
+          image="localhost/termineko-visit:$GITHUB_SHA"
+          docker build -t "$image" -f deploy/visit/Dockerfile .
+          docker run -d --name visit-check -p 127.0.0.1:18765:8765 "$image"
+          if ! curl --fail --retry 12 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:18765/health; then
+            docker logs visit-check
+            exit 1
+          fi
+          docker save "$image" | gzip -1 > visit-service.tar.gz
+          sha256sum visit-service.tar.gz > visit-service.sha256
+      - name: Publish tested image for the deployment host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="visit-service-$GITHUB_SHA"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "Visit service ${GITHUB_SHA:0:12}" --notes "Linux container for the visit service."
+          fi
+          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release upload "$tag" visit-service.tar.gz visit-service.sha256 --clobber
+            gh release edit "$tag" --draft=false --latest=false
+          fi
