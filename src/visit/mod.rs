@@ -8,5 +8,7 @@ pub mod crypto;
 #[cfg(feature = "server")]
 pub mod handoff;
 pub mod preview;
+#[cfg(all(feature = "server", feature = "visit-client"))]
+pub mod room_peer;
 #[cfg(feature = "server")]
 pub mod service;
