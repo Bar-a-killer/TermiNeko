@@ -9,7 +9,7 @@ default-run = "neko"
 [features]
 default = ["server"]
 # HTTP API（neko-api）、拜訪連線服務（neko-visit-service）與房主交接目錄
-server = ["dep:tokio", "dep:axum", "dep:utoipa"]
+server = ["dep:tokio", "dep:axum"]
 # 拜訪用戶端：WebSocket 訊號、加密中繼與 WebRTC 直連
 visit-client = ["dep:tokio", "dep:tokio-tungstenite", "dep:futures-util", "dep:webrtc", "dep:reqwest"]
 # 桌面拜訪程式（neko-visit）
@@ -37,7 +37,6 @@ percent-encoding = "2"
 
 tokio = { version = "1", features = ["full"], optional = true }
 axum = { version = "0.7", features = ["ws"], optional = true }
-utoipa = { version = "4", optional = true }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"], optional = true }
 futures-util = { version = "0.3", optional = true }
 webrtc = { version = "0.11", optional = true }
@@ -54,6 +53,8 @@ winreg = "0.52"
 windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_IO"] }
 
 [dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
 tokio = { version = "1", features = ["full"] }
 
 [[bin]]
